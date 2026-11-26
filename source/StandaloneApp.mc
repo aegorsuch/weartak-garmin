@@ -24,7 +24,7 @@ class StandaloneApp extends Application.AppBase {
         WatchUi.requestUpdate();
     }
 
-    const APP_VERSION = "5.8.4";
+    const APP_VERSION = "5.9.0";
 
     private var view;
     private var takClient;
