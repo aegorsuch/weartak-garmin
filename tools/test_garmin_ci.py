@@ -202,7 +202,7 @@ class GarminCiTests(unittest.TestCase):
 
     def build_environment(self):
         (self.root / "source").mkdir(exist_ok=True)
-        (self.root / "source" / "StandaloneApp.mc").write_text('const APP_VERSION = "5.8.4";')
+        (self.root / "source" / "StandaloneApp.mc").write_text('const APP_VERSION = "5.9.0";')
         return {
             "GITLAB_CI": "true", "CI_PROJECT_ID": "6783",
             "CI_PROJECT_URL": "https://git.tak.gov/core/weartak-core/weartak-garmin",
@@ -241,7 +241,7 @@ class GarminCiTests(unittest.TestCase):
             def write_programs(_iq, _products, _cache, output, _version, _iid):
                 result = []
                 for part in ("006-B0001-00", "006-B0002-00"):
-                    name = "WearTAK-Garmin-5.8.4-p42-testwatch.prg"
+                    name = "WearTAK-Garmin-5.9.0-p42-testwatch.prg"
                     path = output / name
                     path.write_bytes(b"signed program bytes")
                     result.append({"product": "testwatch", "part_number": part,
@@ -261,8 +261,8 @@ class GarminCiTests(unittest.TestCase):
         self.assertEqual(record["tests"], "not-run-headless-linux")
         self.assertEqual(record["hardware_variants"], 2)
         self.assertEqual(len(record["devices"]), 2)
-        self.assertEqual(record["version"], "5.8.4")
-        self.assertEqual(record["artifacts"][0]["name"], "WearTAK-Garmin-5.8.4-p42.iq")
+        self.assertEqual(record["version"], "5.9.0")
+        self.assertEqual(record["artifacts"][0]["name"], "WearTAK-Garmin-5.9.0-p42.iq")
         self.assertEqual(len(record["artifacts"]), 3)
         sums = (output / "SHA256SUMS.txt").read_text().splitlines()
         self.assertEqual(len(sums), 2)
