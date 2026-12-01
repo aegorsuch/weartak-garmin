@@ -9,21 +9,25 @@ function buildSosMenu(app as StandaloneApp) as WatchUi.Menu2 {
     }
     var delegate = new SosMenuDelegate(app, false);
     var ids = [:alert911, :gateRunner, :geofenceBreached, :gunshot,
-        :inContact, :injury, :ringTheBell, :uas, :vehicle];
+        :inContact, :injury, :ringTheBell, :uas, :vehicle, :visualCbrnExposure];
     var alerts = [];
     for (var index = 0; index < ids.size(); index++) {
         alerts.add({"id" => ids[index], "label" => app.alertTypeLabel(delegate.alertTypeFor(ids[index]))});
     }
     var customAlerts = app.getCustomManualAlerts();
     for (var index = 0; index < customAlerts.size(); index++) {
-        alerts.add({"id" => :customAlert, "label" => customAlerts[index]});
+        var normalized = normalizeCustomManualAlert(customAlerts[index]);
+        var duplicate = normalized != null && manualAlertLabelsEqual(normalized as String, VISUAL_CBRN_ALERT);
+        alerts.add({"id" => duplicate ? :duplicateCbrnAlert : :customAlert, "label" => customAlerts[index]});
     }
     sortMenuEntriesByLabel(alerts);
     for (var index = 0; index < alerts.size(); index++) {
         var alert = alerts[index] as Dictionary;
         var label = alert.get("label") as String;
-        addMenuEntry(menu, label, null, alert.get("id"));
-        if (alert.get("id") == :customAlert) {
+        if (alert.get("id") != :duplicateCbrnAlert) {
+            addMenuEntry(menu, label, null, alert.get("id"));
+        }
+        if (alert.get("id") == :customAlert || alert.get("id") == :duplicateCbrnAlert) {
             addSavedEntryDelete(menu, label, {"deleteAlert" => label});
         }
     }
@@ -91,6 +95,8 @@ class SosMenuDelegate extends WatchUi.Menu2InputDelegate {
             return "UAS";
         } else if (id == :vehicle) {
             return "Vehicle";
+        } else if (id == :visualCbrnExposure) {
+            return VISUAL_CBRN_ALERT;
         }
         return "Manual Alert";
     }

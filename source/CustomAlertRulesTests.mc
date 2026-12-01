@@ -66,3 +66,38 @@ function customAlertRulesLimitOnlyNewInputAndPreserveLegacy(logger) as Boolean {
     app.loadCustomManualAlerts();
     return true;
 }
+
+(:test)
+function visualCbrnCustomCollisionRemainsRemovable(logger) as Boolean {
+    var app = Application.getApp() as StandaloneApp;
+    var previous = Application.Storage.getValue("customManualAlerts");
+    var saved = "  visual  CBRN exposure  ";
+    Application.Storage.setValue("customManualAlerts", [saved, "Other Alert"]);
+    app.loadCustomManualAlerts();
+    var alerting = app.getTakClient().isAlerting();
+    var queueSize = app.getTakClient().pointReplies.replies.size();
+    Test.assert(app.addCustomManualAlert("  VISUAL cbrn EXPOSURE ") != null);
+    var menu = buildSosMenu(app);
+    Test.assert(menu.findItemById(:visualCbrnExposure) >= 0);
+    var customCount = 0;
+    var deleteFound = false;
+    for (var index = 0; menu.getItem(index) != null; index++) {
+        var item = menu.getItem(index);
+        if (item.getId() == :customAlert) { customCount++; }
+        if (item.getId() instanceof Dictionary) {
+            var label = (item.getId() as Dictionary).get("deleteAlert");
+            if (label instanceof String && (label as String).equals(saved)) { deleteFound = true; }
+        }
+    }
+    Test.assertEqual(customCount, 1);
+    Test.assert(deleteFound);
+    Test.assertEqual((Application.Storage.getValue("customManualAlerts") as Array)[0], saved);
+    Test.assert(app.removeCustomManualAlert(saved));
+    Test.assertEqual(app.getCustomManualAlerts().size(), 1);
+    Test.assertEqual(app.getTakClient().isAlerting(), alerting);
+    Test.assertEqual(app.getTakClient().pointReplies.replies.size(), queueSize);
+    if (previous == null) { Application.Storage.deleteValue("customManualAlerts"); }
+    else { Application.Storage.setValue("customManualAlerts", previous); }
+    app.loadCustomManualAlerts();
+    return true;
+}
