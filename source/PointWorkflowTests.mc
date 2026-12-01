@@ -36,7 +36,7 @@ function manualAlertCategories(logger) as Boolean {
     app.getTakClient().alerting = false;
     var menu = buildSosMenu(app);
     var ids = [:alert911, :gateRunner, :geofenceBreached, :gunshot,
-        :inContact, :injury, :ringTheBell, :uas, :vehicle];
+        :inContact, :injury, :ringTheBell, :uas, :vehicle, :visualCbrnExposure];
     for (var index = 0; index < ids.size(); index++) {
         var itemIndex = menu.findItemById(ids[index]);
         Test.assert(itemIndex >= 0);
@@ -62,12 +62,16 @@ function manualAlertCategories(logger) as Boolean {
     Test.assertEqual(delegate.alertTypeFor(:geofenceBreached), "Geofence Breached");
     Test.assertEqual(delegate.alertTypeFor(:inContact), "In Contact");
     Test.assertEqual(delegate.alertTypeFor(:ringTheBell), "Ring The Bell");
+    Test.assertEqual(delegate.alertTypeFor(:visualCbrnExposure), "Visual CBRN Exposure");
+    Test.assertEqual(menu.getItem(menu.findItemById(:visualCbrnExposure)).getLabel(), "Visual CBRN Exposure");
     Test.assertEqual(manualAlertCotType("911 Alert", :ALERT), "b-a-o-tbl");
     Test.assertEqual(manualAlertCotType("Ring The Bell", :ALERT), "b-a-o-pan");
     Test.assertEqual(manualAlertCotType("Geofence Breached", :ALERT), "b-a-g");
     Test.assertEqual(manualAlertCotType("In Contact", :ALERT), "b-a-o-opn");
     Test.assertEqual(manualAlertCotType("Gunshot", :ALERT), "b-a-o");
     Test.assertEqual(manualAlertCotType("Injury", :ALERT), "b-a-o");
+    Test.assertEqual(manualAlertCotType("Visual CBRN Exposure", :ALERT), "b-a-o");
+    Test.assertEqual(manualAlertCotType("Visual CBRN Exposure", :CANCEL), "b-a-o-can");
     Test.assertEqual(manualAlertCotType("Custom Test", :ALERT), "b-a-o");
     Test.assertEqual(manualAlertCotType("911 Alert", :CANCEL), "b-a-o-can");
     Test.assertEqual(app.alertTypeLabel("911 Alert"), app.text(Rez.Strings.TextAlert911));

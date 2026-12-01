@@ -313,8 +313,8 @@ this build:
 	**Remove All** clears received points/alerts and routes locally and stops
 	tracking a removed target; it leaves live users and your dropped markers intact.
 6. Select **Manual Alert** from the main menu and choose an alphabetized alert
-	type, including **911 Alert**, **Geofence Breached**, **In Contact**, and
-	**Ring The Bell**. It is sent through an active Garmin relay; without one, its
+	type, including **911 Alert**, **Geofence Breached**, **In Contact**,
+	**Ring The Bell**, and **Visual CBRN Exposure**. It is sent through an active Garmin relay; without one, its
 	active state remains local. Use **+** at the bottom to enter and save a custom
 	alert. Alert choices sort alphabetically by their displayed labels. The
 	**Gunshot Injury** preset is removed; **Gunshot** and **Injury** remain.
@@ -324,6 +324,8 @@ this build:
 	case-insensitive duplicates and built-in alert labels. Saving never sends.
 	Previously saved strings are retained verbatim, including over-limit entries,
 	and remain individually removable; loading does not truncate or rewrite them.
+	Saved custom entries matching **Visual CBRN Exposure** remain removable but
+	do not add duplicate send choices.
 	These limits do not change chat quick replies.
 	Each saved custom alert has an adjacent red trash-icon **Delete** row. Select
 	**Manual Alert (Active)** to clear the current alert.

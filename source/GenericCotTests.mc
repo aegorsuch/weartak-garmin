@@ -242,9 +242,9 @@ function manualAlertRepeatedPressKeepsEventIdentity(logger) as Boolean {
 (:test)
 function manualAlertKindsAndPriorityAreStable(logger) as Boolean {
     var alertTypes = ["911 Alert", "Gate Runner", "Geofence Breached", "Gunshot", "Gunshot Injury",
-        "In Contact", "Injury", "Ring The Bell", "UAS", "Vehicle", "Custom Alert"];
+        "In Contact", "Injury", "Ring The Bell", "UAS", "Vehicle", "Visual CBRN Exposure", "Custom Alert"];
     var cotTypes = ["b-a-o-tbl", "b-a-o", "b-a-g", "b-a-o", "b-a-o",
-        "b-a-o-opn", "b-a-o", "b-a-o-pan", "b-a-o", "b-a-o", "b-a-o"];
+        "b-a-o-opn", "b-a-o", "b-a-o-pan", "b-a-o", "b-a-o", "b-a-o", "b-a-o"];
     for (var index = 0; index < alertTypes.size(); index++) {
         var relay = new TestReliableRelay();
         relay.pointReplies.replies = [];

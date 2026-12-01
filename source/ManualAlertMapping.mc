@@ -3,6 +3,7 @@ import Toybox.Lang;
 const MANUAL_ALERT_MAX_LABEL_LENGTH = 60;
 const MANUAL_ALERT_MAX_SAVED = 20;
 const CHAT_QUICK_REPLY_MAX_LENGTH = 128;
+const VISUAL_CBRN_ALERT = "Visual CBRN Exposure";
 
 function manualAlertCotType(alertType as String, state as Symbol) as String {
     if (state == :CANCEL) { return "b-a-o-can"; }
@@ -15,7 +16,7 @@ function manualAlertCotType(alertType as String, state as Symbol) as String {
 
 function isBuiltInManualAlert(alertType as String) as Boolean {
     var builtIns = ["911 Alert", "Gate Runner", "Geofence Breached", "Gunshot",
-        "In Contact", "Injury", "Ring The Bell", "UAS", "Vehicle"];
+        "In Contact", "Injury", "Ring The Bell", "UAS", "Vehicle", VISUAL_CBRN_ALERT];
     for (var index = 0; index < builtIns.size(); index++) {
         if (manualAlertLabelsEqual(builtIns[index], alertType)) { return true; }
     }
