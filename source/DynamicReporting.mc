@@ -3,6 +3,7 @@ import Toybox.Math;
 import Toybox.Position;
 import Toybox.Timer;
 
+(:extendedCode)
 class DynamicReporting {
     private var timer as Timer.Timer;
     var speed as Double? = null;

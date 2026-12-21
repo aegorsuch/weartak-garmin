@@ -4,6 +4,7 @@ import Toybox.Sensor;
 import Toybox.System;
 import Toybox.WatchUi;
 
+(:extendedCode)
 class EnvironmentalSensorsView extends WatchUi.View {
     var app as StandaloneApp;
 
@@ -36,6 +37,7 @@ class EnvironmentalSensorsView extends WatchUi.View {
     }
 }
 
+(:extendedCode)
 class PhysiologicalSensorsView extends WatchUi.View {
     var app as StandaloneApp;
 
@@ -68,6 +70,7 @@ class PhysiologicalSensorsView extends WatchUi.View {
     }
 }
 
+(:extendedCode)
 class BloodhoundCompassView extends WatchUi.View {
     var app as StandaloneApp;
 
@@ -128,6 +131,7 @@ class BloodhoundCompassView extends WatchUi.View {
 
 }
 
+(:extendedCode)
 class DiagnosticsView extends WatchUi.View {
     var app as StandaloneApp;
 
@@ -158,6 +162,7 @@ class DiagnosticsView extends WatchUi.View {
     }
 }
 
+(:extendedCode)
 class SensorViewDelegate extends WatchUi.InputDelegate {
     function onKey(evt) {
         if (evt.getKey() == WatchUi.KEY_ESC) {

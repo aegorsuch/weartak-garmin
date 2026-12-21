@@ -72,9 +72,12 @@ class GarminCiTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Missing device file"):
             ci.selected_cache_files(self.cache, ["missingwatch"])
 
+    def test_release_cache_includes_instinct_profile(self):
+        self.assertIn("instinct3solar45mm", ci.cache_products())
+
     def test_archive_is_deterministic_and_no_overwrite(self):
         one, two = self.root / "one.zip", self.root / "two.zip"
-        with patch.object(ci, "products", return_value=["testwatch"]):
+        with patch.object(ci, "cache_products", return_value=["testwatch"]):
             ci.package_cache(self.cache, one)
             ci.package_cache(self.cache, two)
             self.assertEqual(ci.digest(one), ci.digest(two))

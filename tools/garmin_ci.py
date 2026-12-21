@@ -40,6 +40,10 @@ def products(manifest=ROOT / "manifest.xml"):
     return result
 
 
+def cache_products():
+    return products() + products(ROOT / "manifest-instinct.xml")
+
+
 def selected_cache_files(cache, device_ids):
     """Include only manifest devices and the fonts referenced by their definitions."""
     files = set()
@@ -74,7 +78,7 @@ def selected_cache_files(cache, device_ids):
 def package_cache(cache, output):
     if output.exists():
         raise ValueError("Refusing to overwrite an existing cache archive")
-    files = selected_cache_files(cache, products())
+    files = selected_cache_files(cache, cache_products())
     with zipfile.ZipFile(output, "x", zipfile.ZIP_DEFLATED) as archive:
         for path in files:
             info = zipfile.ZipInfo(path.relative_to(cache).as_posix())
@@ -131,12 +135,12 @@ def provision(destination):
         extract_zip(sdk_zip, destination / "sdk")
         cache_zip = temporary / "devices.zip"
         download("https://git.tak.gov/api/v4/projects/6783/packages/generic/"
-                 "garmin-device-cache/9.2.0-1/devices-fonts.zip",
+                 "garmin-device-cache/9.2.0-2/devices-fonts.zip",
                  cache_zip, pin, os.environ["CI_JOB_TOKEN"])
         cache = destination / "home" / ".Garmin" / "ConnectIQ"
         extract_zip(cache_zip, cache)
         expected = {path.relative_to(cache).as_posix()
-                    for path in selected_cache_files(cache, products())}
+                    for path in selected_cache_files(cache, cache_products())}
         actual = {path.relative_to(cache).as_posix()
                   for path in cache.rglob("*") if path.is_file()}
         if expected != actual:
@@ -281,7 +285,11 @@ def build(sdk, home, output):
     for key in ("CI_PIPELINE_ID", "CI_PIPELINE_IID", "CI_JOB_ID"):
         if not re.fullmatch("[1-9][0-9]*", env[key]):
             raise ValueError(f"Invalid {key}")
+    tag = env.get("CI_COMMIT_TAG")
+    if tag and tag != f"v{version}":
+        raise ValueError("Official release tag must match APP_VERSION exactly")
     name = f"WearTAK-Garmin-{version}-p{env['CI_PIPELINE_IID']}.iq"
+    standalone_devices = []
     with tempfile.TemporaryDirectory(prefix="garmin-sign-") as temporary:
         key = Path(temporary) / "developer_key.der"
         key.write_bytes(base64.b64decode(env["GARMIN_DEVELOPER_KEY_B64"], validate=True))
@@ -302,15 +310,43 @@ def build(sdk, home, output):
                 log.flush()
                 print((output / "build.log").read_text("utf-8"))
                 raise
+        if tag:
+            for device in products(ROOT / "manifest-instinct.xml"):
+                artifact = f"WearTAK-Garmin-{version}-p{env['CI_PIPELINE_IID']}-{device}.prg"
+                instinct_command = ["java", "-Xms1g", "-Dfile.encoding=UTF-8",
+                                    f"-Duser.home={home}", "-Djava.awt.headless=true",
+                                    "-cp", str(sdk / "bin" / "monkeybrains.jar"),
+                                    "com.garmin.monkeybrains.Monkeybrains",
+                                    "-f", str(ROOT / "monkey-instinct.jungle"), "-d", device,
+                                    "-r", "-O", "3z", "-o", str(output / artifact), "-y", str(key)]
+                with (output / "instinct-build.log").open("w", encoding="utf-8") as log:
+                    try:
+                        subprocess.run(instinct_command, cwd=ROOT, stdout=log,
+                                       stderr=subprocess.STDOUT, check=True)
+                    except subprocess.CalledProcessError:
+                        log.flush()
+                        print((output / "instinct-build.log").read_text("utf-8"))
+                        raise
+                if not (output / artifact).is_file() or (output / artifact).stat().st_size == 0:
+                    raise ValueError("Instinct release compiler produced no signed PRG")
+                definition = json.loads((home / ".Garmin" / "ConnectIQ" / "Devices" /
+                                         device / "compiler.json").read_text("utf-8"))
+                standalone_devices.append(dict(
+                    product=device,
+                    part_numbers=[part["number"] for part in definition["partNumbers"]],
+                    artifact=artifact,
+                    sha256=digest(output / artifact)))
     variants = extract_iq_programs(output / name, products(),
                                    home / ".Garmin" / "ConnectIQ", output,
                                    version, env["CI_PIPELINE_IID"])
     distributables = [name] + list(dict.fromkeys(variant["artifact"] for variant in variants))
+    distributables.extend(device["artifact"] for device in standalone_devices)
     checksum_lines = [f"{digest(output / artifact)}  {artifact}"
                       for artifact in distributables]
     (output / "SHA256SUMS.txt").write_text(
         "\n".join(checksum_lines) + "\n", encoding="ascii")
-    record = dict(schema=4, signing="production-key-fingerprint-verified",
+    record = dict(schema=5 if standalone_devices else 4,
+                  signing="production-key-fingerprint-verified",
                   tests="not-run-headless-linux", sdk="9.2.0", export="monkeyc-e",
                   products=products(), hardware_variants=len(variants), devices=variants,
                   source_sha=sha, project_id=env["CI_PROJECT_ID"],
@@ -318,6 +354,8 @@ def build(sdk, home, output):
                   build_job_id=env["CI_JOB_ID"], version=version,
                   artifacts=[dict(name=n, sha256=digest(output / n))
                              for n in distributables + ["SHA256SUMS.txt"]])
+    if standalone_devices:
+        record["standalone_devices"] = standalone_devices
     (output / "release-build.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
     print(f"Exported {name}; simulator tests NOT RUN (interactive desktop required).")
 

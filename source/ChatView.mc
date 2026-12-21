@@ -1,10 +1,12 @@
 import Toybox.Lang;
 import Toybox.WatchUi;
 
+(:extendedCode)
 function buildChatMenu(app as StandaloneApp) as WatchUi.Menu2 {
     return new ChatRoomsMenu(app);
 }
 
+(:extendedCode)
 class ChatRoomsMenu extends WatchUi.Menu2 {
     var app as StandaloneApp;
 
@@ -38,6 +40,7 @@ class ChatRoomsMenu extends WatchUi.Menu2 {
     }
 }
 
+(:extendedCode)
 function openChatConversation(app as StandaloneApp, room as Dictionary) as Void {
     WatchUi.pushView(new ChatConversationMenu(app, room),
         new ChatConversationDelegate(app, room), WatchUi.SLIDE_LEFT);
@@ -47,6 +50,7 @@ function chatQuickReplyMenuLabel(value as String) as String {
     return value.length() <= 20 ? value : value.substring(0, 17) + "...";
 }
 
+(:extendedCode)
 class ChatMenuDelegate extends WatchUi.Menu2InputDelegate {
     var app as StandaloneApp;
     function initialize(application as StandaloneApp) { Menu2InputDelegate.initialize(); app = application; }
@@ -79,6 +83,7 @@ class ChatMenuDelegate extends WatchUi.Menu2InputDelegate {
     }
 }
 
+(:extendedCode)
 class ChatUserSelectionDelegate extends WatchUi.Menu2InputDelegate {
     var app as StandaloneApp;
     function initialize(application as StandaloneApp) { Menu2InputDelegate.initialize(); app = application; }
@@ -96,6 +101,7 @@ class ChatUserSelectionDelegate extends WatchUi.Menu2InputDelegate {
     }
 }
 
+(:extendedCode)
 class ChatConversationMenu extends WatchUi.Menu2 {
     var app as StandaloneApp;
     var room as Dictionary;
@@ -144,6 +150,7 @@ class ChatConversationMenu extends WatchUi.Menu2 {
     }
 }
 
+(:extendedCode)
 class ChatConversationDelegate extends WatchUi.Menu2InputDelegate {
     var app as StandaloneApp;
     var room as Dictionary;
@@ -173,6 +180,7 @@ class ChatConversationDelegate extends WatchUi.Menu2InputDelegate {
     }
 }
 
+(:extendedCode)
 class ChatQuickReplyTextPickerDelegate extends WatchUi.TextPickerDelegate {
     var app as StandaloneApp;
     var room as Dictionary;
@@ -199,6 +207,7 @@ class ChatQuickReplyTextPickerDelegate extends WatchUi.TextPickerDelegate {
     function onCancel() as Boolean { return true; }
 }
 
+(:extendedCode)
 class ChatTextPickerDelegate extends WatchUi.TextPickerDelegate {
     var app as StandaloneApp;
     var room as Dictionary;

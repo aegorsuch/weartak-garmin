@@ -1,5 +1,6 @@
 import Toybox.Lang;
 
+(:extendedCode)
 class OfflineRelayQueue {
     const MAX_REPLIES = 20;
     const MAX_AGE_SECONDS = 86400;

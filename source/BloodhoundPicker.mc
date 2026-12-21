@@ -3,10 +3,12 @@ import Toybox.Lang;
 import Toybox.Position;
 import Toybox.WatchUi;
 
+(:extendedCode)
 function pickerTargetExists(map as StandaloneMapView, id as String) as Boolean {
     return map.routeStore.route(id) != null || map.pointLocations.hasKey(id) || map.incomingDetails.hasKey(id);
 }
 
+(:extendedCode)
 function pickerTargetActive(map as StandaloneMapView, id as String) as Boolean {
     return id.equals(map.followingRouteId) || map.isBloodhoundTarget(id);
 }
@@ -15,12 +17,14 @@ function pickerDistance(map as StandaloneMapView, meters) as String {
     return map.application.formatDistance(meters, 1);
 }
 
+(:extendedCode)
 function pickerTargetTitle(map as StandaloneMapView, id as String) as String {
     var route = map.routeStore.route(id);
     if (route != null) { return route.get("name") as String; }
     return map.incomingDetails.hasKey(id) ? map.incomingPointTitle(id) : map.getPointText(id, "title");
 }
 
+(:extendedCode)
 function pickerTargetKind(map as StandaloneMapView, id as String) as Symbol {
     if (map.routeStore.route(id) != null) { return :route; }
     var details = map.incomingDetails.get(id);
@@ -30,6 +34,7 @@ function pickerTargetKind(map as StandaloneMapView, id as String) as Symbol {
     return details.get("isPoint") == true ? :point : :contact;
 }
 
+(:extendedCode)
 function pickerTargetSubtitle(map as StandaloneMapView, id as String) as String {
     var route = map.routeStore.route(id);
     if (route != null) {
@@ -57,6 +62,7 @@ function pickerTargetSubtitle(map as StandaloneMapView, id as String) as String 
         + pickerDistance(map, RouteNavigation.distance(map.currentPosition, location));
 }
 
+(:extendedCode)
 class PickerTypeGlyph extends WatchUi.Drawable {
     var kind as Symbol;
     var active as Boolean;
@@ -88,6 +94,7 @@ class PickerTypeGlyph extends WatchUi.Drawable {
     }
 }
 
+(:extendedCode)
 class BloodhoundTargetIcon extends WatchUi.Drawable {
     var map as StandaloneMapView;
     function initialize(view as StandaloneMapView) {
@@ -100,6 +107,7 @@ class BloodhoundTargetIcon extends WatchUi.Drawable {
     }
 }
 
+(:extendedCode)
 class PickerDeleteGlyph extends WatchUi.Drawable {
     function initialize() {
         Drawable.initialize({:locX => 0, :locY => 0, :width => 24, :height => 24});
@@ -120,15 +128,20 @@ function addPickerTarget(menu as WatchUi.Menu2, map as StandaloneMapView, id as 
         new PickerTypeGlyph(pickerTargetKind(map, id), pickerTargetActive(map, id)), null));
 }
 
+(:extendedCode)
 function addPickerAction(menu as WatchUi.Menu2, label as String, subLabel, id as Symbol, icon) as Void {
     menu.addItem(new WatchUi.IconMenuItem(label, subLabel, id, WatchUi.loadResource(icon), null));
 }
 
+(:extendedCode)
 function buildPickerTargetActions(map as StandaloneMapView, id as String) as WatchUi.Menu2 {
     var menu = createMenu(pickerTargetTitle(map, id));
     var located = map.routeStore.route(id) != null || map.pointLocations.hasKey(id);
     var reason = located ? null : WatchUi.loadResource(Rez.Strings.TextLocationUnavailable);
-    addPickerAction(menu, WatchUi.loadResource(Rez.Strings.PickerShowOnMap), reason, :showOnMap, Rez.Drawables.PickerCrosshairIcon);
+    if (platformMapAvailable()) {
+        addPickerAction(menu, WatchUi.loadResource(Rez.Strings.PickerShowOnMap), reason, :showOnMap,
+            Rez.Drawables.PickerCrosshairIcon);
+    }
     addPickerAction(menu, WatchUi.loadResource(pickerTargetActive(map, id) ? Rez.Strings.TextStopBloodhound : Rez.Strings.TextBloodhound),
         reason, :track, pickerTargetActive(map, id) ? Rez.Drawables.PickerStopIcon : Rez.Drawables.PickerHoundIcon);
     addMenuEntry(menu, WatchUi.loadResource(Rez.Strings.PickerDetails), pickerTargetSubtitle(map, id), :details);
@@ -139,6 +152,7 @@ function buildPickerTargetActions(map as StandaloneMapView, id as String) as Wat
 }
 
 // Keep action effects testable without pushing simulator views.
+(:extendedCode)
 function applyPickerTargetAction(map as StandaloneMapView, id as String, action as Symbol) as Boolean {
     if (!pickerTargetExists(map, id)) { map.routeUnavailable(); return false; }
     if (action == :remove && map.routeStore.route(id) == null) {
@@ -161,6 +175,7 @@ function applyPickerTargetAction(map as StandaloneMapView, id as String, action 
     return false;
 }
 
+(:extendedCode)
 class PickerTargetActionsDelegate extends WatchUi.Menu2InputDelegate {
     var map as StandaloneMapView;
     var targetId as String;

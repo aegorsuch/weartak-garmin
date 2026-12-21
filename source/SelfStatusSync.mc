@@ -23,6 +23,7 @@ class SelfStatusSync {
     var client;
     var supported as Boolean = false;
     var ppe as Dictionary? = null;
+    var lace as Dictionary? = null;
     var heartRate as Number? = null;
     var measuredAt as Number? = null;
     var sequence as Number = 0;
@@ -46,6 +47,11 @@ class SelfStatusSync {
 
     function setPpe(level as Number?, savedAt as String?) as Void {
         ppe = savedAt == null ? null : {"level" => moppLevelLabel(level), "savedAt" => savedAt};
+        flush(true);
+    }
+
+    function setLace(savedLace as Dictionary?) as Void {
+        lace = savedLace;
         flush(true);
     }
 
@@ -79,19 +85,19 @@ class SelfStatusSync {
                 && now - lastSentAt < (pendingSample ? 15000 : 60000)) { return; }
         var physio = heartRate == null ? null : {"hr" => heartRate,
             "measuredAt" => client.cotTimestamp(new Time.Moment(measuredAt))};
-        send(ppe, physio);
+        send(ppe, physio, lace);
     }
 
     function clearRemote() as Void {
-        if (supported && client.isConnected()) { send(null, null); }
+        if (supported && client.isConnected()) { send(null, null, null); }
     }
 
-    function send(savedPpe as Dictionary?, physio as Dictionary?) as Void {
+    function send(savedPpe as Dictionary?, physio as Dictionary?, savedLace as Dictionary?) as Void {
         if (!client.relayEnabled) { return; }
         client.transmitEnvelope({"msgType" => "self_status", "payload" => {
             "version" => 1, "session" => client.relaySession, "seq" => sequence,
             "deviceUid" => client.getWatchDeviceUid(), "model" => "GARMIN",
-            "ppe" => savedPpe, "physio" => physio
+            "ppe" => savedPpe, "physio" => physio, "lace" => savedLace
         }}, new SelfStatusListener(client));
         sequence++;
         lastSentAt = client.relayNow();

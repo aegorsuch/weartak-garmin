@@ -7,7 +7,7 @@ import Toybox.WatchUi;
 function pluginGlyphsDrawWithinNativeRows(logger) as Boolean {
     var bitmap = Graphics.createBufferedBitmap({:width => 32, :height => 32});
     var dc = (bitmap.get() as Graphics.BufferedBitmap).getDc();
-    var kinds = [:commands, :ditto, :everywhereComms, :goTenna, :somewearLabs, :sensorManager, :mopp, :dataSync];
+    var kinds = [:commands, :ditto, :everywhereComms, :goTenna, :somewearLabs, :sensorManager, :mopp, :lace, :dataSync];
     for (var i = 0; i < kinds.size(); i++) {
         var glyph = new PluginGlyph(kinds[i]);
         Test.assertEqual(glyph.kind, kinds[i]);
@@ -27,15 +27,17 @@ function pluginsPlaceholdersStayOff(logger) as Boolean {
     Test.assert(!(menu.getItem(1) instanceof WatchUi.ToggleMenuItem));
     Test.assert(menu.getItem(1) instanceof WatchUi.IconMenuItem);
     Test.assertEqual(menu.getItem(1).getSubLabel(), ">");
-    Test.assertEqual(menu.getItem(5).getId(), :mopp);
+    Test.assertEqual(menu.getItem(5).getId(), :laceStatus);
     Test.assert(menu.getItem(5) instanceof WatchUi.IconMenuItem);
-    Test.assertEqual(menu.getItem(6).getId(), :sensorManager);
-    Test.assert(!(menu.getItem(6) instanceof WatchUi.ToggleMenuItem));
-    Test.assertEqual(menu.getItem(6).getLabel(), "Sensor Manager");
-    Test.assertEqual(menu.getItem(6).getSubLabel(), "Unfunded Request");
+    Test.assertEqual(menu.getItem(6).getId(), :mopp);
+    Test.assert(menu.getItem(6) instanceof WatchUi.IconMenuItem);
+    Test.assertEqual(menu.getItem(7).getId(), :sensorManager);
+    Test.assert(!(menu.getItem(7) instanceof WatchUi.ToggleMenuItem));
+    Test.assertEqual(menu.getItem(7).getLabel(), "Sensor Manager");
+    Test.assertEqual(menu.getItem(7).getSubLabel(), "Unfunded Request");
     var labels = ["Commands", "Ditto", "Everywhere Comms", "GoTenna", "Somewear Labs"];
     var ids = [:commands, :ditto, :everywhereComms, :goTenna, :somewearLabs];
-    var positions = [0, 2, 3, 4, 7];
+    var positions = [0, 2, 3, 4, 8];
     var subtitles = ["Unavailable", "Unavailable", "Unfunded Request", "Unfunded Request", "Unfunded Request"];
     for (var i = 0; i < labels.size(); i++) {
         var item = menu.getItem(positions[i]) as WatchUi.ToggleMenuItem;
@@ -72,7 +74,7 @@ function pluginsSortAllEntriesCaseInsensitively(logger) as Boolean {
     ];
     var menu = buildPluginsMenuWithItems(extra);
     var expected = [:alpha, :bravo, :commands, :dataSync, :ditto, :echo, :everywhereComms,
-        :goTenna, :mopp, :sensorManager, :somewearLabs, :sameLabel, :zulu];
+        :goTenna, :laceStatus, :mopp, :sensorManager, :somewearLabs, :sameLabel, :zulu];
     for (var i = 0; i < expected.size(); i++) {
         Test.assertEqual(menu.getItem(i).getId(), expected[i]);
     }

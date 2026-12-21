@@ -1,6 +1,7 @@
 import Toybox.Lang;
 import Toybox.WatchUi;
 
+(:extendedCode)
 function buildSosMenu(app as StandaloneApp) as WatchUi.Menu2 {
     var menu = createMenu(app.text(Rez.Strings.TextManualAlert));
     var client = app.getTakClient();
@@ -35,6 +36,7 @@ function buildSosMenu(app as StandaloneApp) as WatchUi.Menu2 {
     return menu;
 }
 
+(:extendedCode)
 class SosMenuDelegate extends WatchUi.Menu2InputDelegate {
     var app as StandaloneApp;
     var returnToMain as Boolean;
@@ -106,6 +108,7 @@ class SosMenuDelegate extends WatchUi.Menu2InputDelegate {
     }
 }
 
+(:extendedCode)
 class CustomManualAlertTextPickerDelegate extends WatchUi.TextPickerDelegate {
     var app as StandaloneApp;
     var returnToMain as Boolean;

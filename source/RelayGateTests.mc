@@ -98,7 +98,7 @@ function relayGateOffRetainsQueueFencesCallbacksIngressAndAllTransmitPaths(logge
     relay.transmitEnvelope({"msgType" => "marker_delete", "payload" => {}}, new PhoneRelayListener(relay));
     relay.sendPli(60, "", "", "", null, 30, false);
     relay.dataSync.sendRequest("missions_request", {}, "old");
-    relay.selfStatus.send(null, null);
+    relay.selfStatus.send(null, null, null);
     Test.assertEqual(relay.envelopes.size(), count);
     Test.assertEqual(relay.received, 0);
     Test.assertEqual(relay.pointReplies.replies.size(), before);

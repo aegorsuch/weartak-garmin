@@ -2,6 +2,7 @@ import Toybox.Graphics;
 import Toybox.Lang;
 import Toybox.WatchUi;
 
+(:extendedCode)
 function buildRoutesMenu(map as StandaloneMapView) as WatchUi.Menu2 {
     var menu = createMenu(WatchUi.loadResource(Rez.Strings.RoutesTitle));
     addMenuEntry(menu, WatchUi.loadResource(Rez.Strings.DataSyncRefresh), null, :refresh);
@@ -15,6 +16,7 @@ function buildRoutesMenu(map as StandaloneMapView) as WatchUi.Menu2 {
     return menu;
 }
 
+(:extendedCode)
 class RoutesMenuDelegate extends WatchUi.Menu2InputDelegate {
     var map as StandaloneMapView;
     function initialize(view as StandaloneMapView) { Menu2InputDelegate.initialize(); map = view; }
@@ -36,6 +38,7 @@ class RoutesMenuDelegate extends WatchUi.Menu2InputDelegate {
     }
 }
 
+(:extendedCode)
 function buildRouteMenu(map as StandaloneMapView, id as String) as WatchUi.Menu2? {
     var route = map.routeStore.route(id);
     if (route == null) { return null; }
@@ -52,6 +55,7 @@ function buildRouteMenu(map as StandaloneMapView, id as String) as WatchUi.Menu2
     return menu;
 }
 
+(:extendedCode)
 class RouteMenuDelegate extends WatchUi.Menu2InputDelegate {
     var map as StandaloneMapView;
     var routeId as String;
@@ -73,6 +77,7 @@ class RouteMenuDelegate extends WatchUi.Menu2InputDelegate {
     }
 }
 
+(:extendedCode)
 function buildRouteRemovalMenu(route as Dictionary) as WatchUi.Menu2 {
     var menu = createMenu(WatchUi.loadResource(Rez.Strings.RoutesRemoveConfirm));
     addMenuEntry(menu, route.get("name") as String, route.get("serverId"), :detail);
@@ -84,6 +89,7 @@ function buildRouteRemovalMenu(route as Dictionary) as WatchUi.Menu2 {
     return menu;
 }
 
+(:extendedCode)
 class RouteRemovalDelegate extends WatchUi.Menu2InputDelegate {
     var map as StandaloneMapView;
     var routeId as String;
@@ -102,6 +108,7 @@ class RouteRemovalDelegate extends WatchUi.Menu2InputDelegate {
     }
 }
 
+(:extendedCode)
 function buildRoutePointsMenu(map as StandaloneMapView, route as Dictionary) as WatchUi.Menu2 {
     var menu = createMenu(route.get("name") as String);
     var points = route.get("points") as Array;
@@ -120,6 +127,7 @@ function buildRoutePointsMenu(map as StandaloneMapView, route as Dictionary) as 
     return menu;
 }
 
+(:extendedCode)
 class RoutePointListDelegate extends WatchUi.Menu2InputDelegate {
     var map as StandaloneMapView;
     function initialize(view as StandaloneMapView) { Menu2InputDelegate.initialize(); map = view; }
@@ -130,6 +138,7 @@ class RoutePointListDelegate extends WatchUi.Menu2InputDelegate {
     }
 }
 
+(:extendedCode)
 function buildRoutePointMenu(map as StandaloneMapView, id as String) as WatchUi.Menu2? {
     var selected = map.routeStore.point(id);
     if (selected == null) { return null; }
@@ -152,6 +161,7 @@ function buildRoutePointMenu(map as StandaloneMapView, id as String) as WatchUi.
     return menu;
 }
 
+(:extendedCode)
 class RoutePointMenuDelegate extends WatchUi.Menu2InputDelegate {
     var map as StandaloneMapView;
     var pointId as String;
@@ -181,6 +191,7 @@ class RoutePointMenuDelegate extends WatchUi.Menu2InputDelegate {
     }
 }
 
+(:extendedCode)
 function routeSegmentAtScreen(line as Array, x, y) as Boolean {
     var dx = line[2] - line[0];
     var dy = line[3] - line[1];
@@ -194,6 +205,7 @@ function routeSegmentAtScreen(line as Array, x, y) as Boolean {
 }
 
 // Clip before converting geographic projections to device-sized integer coordinates.
+(:extendedCode)
 function clippedRouteSegment(a as Array, b as Array, width as Number, height as Number) as Array? {
     var dx = b[0] - a[0];
     var dy = b[1] - a[1];
@@ -213,6 +225,7 @@ function clippedRouteSegment(a as Array, b as Array, width as Number, height as 
     return [a[0] + lo * dx, a[1] + lo * dy, a[0] + hi * dx, a[1] + hi * dy];
 }
 
+(:extendedCode)
 function addBloodhoundRoutes(menu as WatchUi.Menu2, map as StandaloneMapView) as Number {
     var routes = map.routeStore.routes;
     for (var i = 0; i < routes.size(); i++) {
@@ -221,6 +234,7 @@ function addBloodhoundRoutes(menu as WatchUi.Menu2, map as StandaloneMapView) as
     return routes.size();
 }
 
+(:extendedCode)
 class RouteFollowMenu extends WatchUi.Menu2 {
     var map as StandaloneMapView;
     var routeId as String;
@@ -260,6 +274,7 @@ class RouteFollowMenu extends WatchUi.Menu2 {
     }
 }
 
+(:extendedCode)
 class RouteFollowDelegate extends WatchUi.Menu2InputDelegate {
     var map as StandaloneMapView;
     var routeId as String;

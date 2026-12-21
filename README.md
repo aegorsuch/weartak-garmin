@@ -1046,6 +1046,47 @@ Use the simulator for UI and payload checks, then validate relay behavior on a
 physical watch with Garmin Connect and the ATAK plugin. Do not commit generated
 build output or the private `developer_key.der`; both are ignored by Git.
 
+### Windows machine setup
+
+Install Java 17 and the Windows [Connect IQ SDK Manager](https://developer.garmin.com/connect-iq/sdk/).
+Review Garmin's agreement and complete any required sign-in in SDK Manager.
+Install **SDK 9.2.0**, not simply the latest SDK, and the device definitions
+for all nine products in `manifest.xml`: `fenix6`, `fenix6pro`, `fenix6s`,
+`fenix6spro`, `fenix6xpro`, `fenix7x`, `fenix847mm`, `fenix8solar47mm`,
+and `fenix8solar51mm`. Let device and font downloads finish before validation.
+Use an interactive Windows desktop for the simulator.
+
+Set `CONNECTIQ_SDK` to the installed SDK directory containing `bin\monkeyc.bat`
+and put Java 17's `bin` directory on `PATH`. For a default SDK Manager installation:
+
+```powershell
+$sdk = (Get-Content -Raw "$env:APPDATA\Garmin\ConnectIQ\current-sdk.cfg").Trim()
+[Environment]::SetEnvironmentVariable("CONNECTIQ_SDK", $sdk, "User")
+$env:CONNECTIQ_SDK = $sdk
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\Test-WindowsEnvironment.ps1
+```
+
+Reopen terminals and VS Code after changing user environment variables. The
+process-scoped execution-policy option above does not change the machine's
+execution policy. The rerunnable check verifies Java 17, SDK 9.2.0/compiler
+startup, the manifest device files, and localization without reading or
+generating a signing key. Use `-SdkPath` and `-DevicePath` with the script if the
+SDK or device definitions are installed outside their usual locations.
+Passing it is **not** a successful application build or simulator test.
+
+On a replacement machine, securely transfer the **existing** production developer
+key through an approved encrypted channel; do not generate a replacement or
+print its contents. Update the local VS Code `monkeyC.developerKeyPath` to the
+approved key location before building. CLI commands below assume the existing
+key is available as `developer_key.der`; substitute its actual protected path.
+Compilation and simulator tests require a developer key. Do not run the default
+`Invoke-CI.ps1` during a migration that prohibits new keys: its CI mode generates
+a disposable key. Release mode uses the existing identity through the signing
+variables described below. Neither a key-free readiness check nor simulator
+startup validates watch/phone/ATAK integration or release signing.
+
+### Building and testing
+
 Use size optimization and release mode (`-O 3z -r`) for distributable builds,
 particularly on the memory-constrained Fenix 6 Pro family. To compile and run the
 focused point workflow tests with the Connect IQ simulator already running:

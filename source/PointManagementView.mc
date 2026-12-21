@@ -1,6 +1,7 @@
 import Toybox.Lang;
 import Toybox.WatchUi;
 
+(:extendedCode)
 function buildDroppedMarkersMenu(mapView as StandaloneMapView) as WatchUi.Menu2 {
     var menu = createMenu("Dropped Markers");
     var ids = mapView.getOrderedPointIds();
@@ -19,6 +20,7 @@ function buildDroppedMarkersMenu(mapView as StandaloneMapView) as WatchUi.Menu2 
     return menu;
 }
 
+(:extendedCode)
 class DroppedMarkersMenuDelegate extends WatchUi.Menu2InputDelegate {
     var mapView as StandaloneMapView;
     var menu as WatchUi.Menu2;
@@ -53,6 +55,7 @@ class DroppedMarkersMenuDelegate extends WatchUi.Menu2InputDelegate {
     }
 }
 
+(:extendedCode)
 class DroppedMarkerActionDelegate extends WatchUi.Menu2InputDelegate {
     var mapView as StandaloneMapView;
     var pointId as String;
@@ -79,6 +82,7 @@ class DroppedMarkerActionDelegate extends WatchUi.Menu2InputDelegate {
     }
 }
 
+(:extendedCode)
 class PointDeletionConfirmationDelegate extends WatchUi.Menu2InputDelegate {
     var mapView as StandaloneMapView;
     var deletion as Object;

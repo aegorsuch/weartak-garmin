@@ -3,6 +3,7 @@ import Toybox.Lang;
 import Toybox.WatchUi;
 
 // Original 24px glyphs; Menu2 owns focus and the entire row is one action.
+(:extendedCode)
 class PluginGlyph extends WatchUi.Drawable {
     var kind as Symbol;
     function initialize(value as Symbol) {
@@ -12,7 +13,13 @@ class PluginGlyph extends WatchUi.Drawable {
     function draw(dc as Graphics.Dc) as Void {
         if (!isVisible) { return; }
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-        if (kind == :mopp) {
+        if (kind == :lace) {
+            dc.drawRectangle(locX + 3, locY + 4, 18, 16);
+            dc.drawLine(locX + 3, locY + 9, locX + 21, locY + 9);
+            dc.drawLine(locX + 3, locY + 15, locX + 21, locY + 15);
+            dc.drawLine(locX + 9, locY + 4, locX + 9, locY + 20);
+            dc.drawLine(locX + 15, locY + 4, locX + 15, locY + 20);
+        } else if (kind == :mopp) {
             dc.drawRoundedRectangle(locX + 3, locY + 2, 18, 16, 5);
             dc.drawEllipse(locX + 5, locY + 5, 5, 5);
             dc.drawEllipse(locX + 14, locY + 5, 5, 5);
@@ -60,10 +67,12 @@ class PluginGlyph extends WatchUi.Drawable {
     }
 }
 
+(:extendedCode)
 function moppLevelLabel(level as Number?) as String {
     return level == null ? "None" : "MOPP " + level.toString();
 }
 
+(:extendedCode)
 class MoppMenu extends WatchUi.Menu2 {
     var app as StandaloneApp;
     var draft as Number?;
@@ -93,6 +102,7 @@ class MoppMenu extends WatchUi.Menu2 {
     }
 }
 
+(:extendedCode)
 class MoppDelegate extends WatchUi.Menu2InputDelegate {
     var app as StandaloneApp;
     var menu as MoppMenu;

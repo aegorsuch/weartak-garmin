@@ -6,6 +6,12 @@ import Toybox.Test;
 class TestSelfStatusRelay extends TestReliableRelay {
     function initialize() { TestReliableRelay.initialize(); }
     function getWatchDeviceUid() as String { return "watch-device"; }
+    function completeLaceDraft(draft as Dictionary) as Void {
+        var levels = ["liquid", "ammo", "casualty", "equipment"];
+        for (var i = 0; i < levels.size(); i++) { draft.put(levels[i], "GREEN"); }
+        var counts = ["urgentWia", "priorityWia", "routineWia", "kia"];
+        for (var i = 0; i < counts.size(); i++) { draft.put(counts[i], 0); }
+    }
     function ready(version) as Void {
         applyRelayStatus({"relaySession" => relaySession, "reliableDelivery" => false, "selfStatus" => version});
     }
@@ -48,6 +54,23 @@ function selfStatusCapabilitySessionAndFullSnapshot(logger) as Boolean {
     Test.assertEqual(relay.lastSelfStatus().get("session"), "next-session");
     Test.assertEqual(relay.lastSelfStatus().get("seq"), 0);
     Test.assert(relay.lastSelfStatus().get("physio") == null);
+    return true;
+}
+
+(:test)
+function selfStatusSharesLaceOnlyWhenEnabled(logger) as Boolean {
+    var relay = new TestSelfStatusRelay();
+    relay.pointReplies.replies = [];
+    var lace = {"liquid" => "GREEN", "urgentWia" => 1};
+    relay.selfStatus.setLace(lace);
+    Test.assertEqual(relay.envelopes.size(), 0);
+    relay.ready(1);
+    var payload = relay.lastSelfStatus();
+    Test.assertEqual((payload.get("lace") as Dictionary).get("liquid"), "GREEN");
+    Test.assertEqual((payload.get("lace") as Dictionary).get("urgentWia"), 1);
+    relay.selfStatus.setLace(null);
+    Test.assert(payload.hasKey("lace"));
+    Test.assert(relay.lastSelfStatus().get("lace") == null);
     return true;
 }
 

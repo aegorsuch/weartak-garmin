@@ -26,6 +26,7 @@ class DataSyncListener extends Communications.ConnectionListener {
 }
 
 // A phone handoff is not a mission acknowledgement; only a correlated snapshot changes subscriptions.
+(:extendedCode)
 class DataSyncClient {
     var relay as TakClient;
     var servers as Array<Dictionary> = [];

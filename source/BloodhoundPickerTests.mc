@@ -70,6 +70,11 @@ function pickerMapActionFitsWholeRouteWithoutStarting(logger) as Boolean {
     map.receiveRoute("route", payload);
     var id = map.routeStore.routeId(map.routeStore.routes[0]);
     map.routesVisible = false;
+    if (!platformMapAvailable()) {
+        Test.assert(!applyPickerTargetAction(map, id, :showOnMap));
+        Test.assert(!map.routesVisible);
+        return true;
+    }
     Test.assert(applyPickerTargetAction(map, id, :showOnMap));
     Test.assertEqual(map.areaApplied, 1);
     Test.assert(map.routesVisible && map.hasInitialPosition);
@@ -93,6 +98,12 @@ function pickerMapFocusPreservesExistingTargetAndClampsPoles(logger) as Boolean 
     map.pointLocations.put("first", RouteNavigation.location({"lat" => 0.0, "lon" => 0.0}));
     map.pointLocations.put("pole", RouteNavigation.location({"lat" => 90.0, "lon" => 180.0}));
     map.setBloodhoundPoint("first");
+    if (!platformMapAvailable()) {
+        Test.assert(!applyPickerTargetAction(map, "pole", :showOnMap));
+        Test.assert(map.isBloodhoundTarget("first"));
+        Test.assertEqual(map.areaApplied, 0);
+        return true;
+    }
     Test.assert(applyPickerTargetAction(map, "pole", :showOnMap));
     Test.assert(map.isBloodhoundTarget("first"));
     Test.assert(map.mapTopLeft.toDegrees()[0] <= 90);

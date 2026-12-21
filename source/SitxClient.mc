@@ -5,6 +5,7 @@ import Toybox.System;
 import Toybox.Time;
 import Toybox.Timer;
 
+(:extendedCode)
 class SitxGroup {
     var flowTag as String;
     var name as String;
@@ -15,6 +16,7 @@ class SitxGroup {
     }
 }
 
+(:extendedCode)
 class SitxClient {
     const CLIENT_ID = "D4RTE81TJjccxlc8LPD7QQ";
     var apiHost as String = "";

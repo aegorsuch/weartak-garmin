@@ -2,15 +2,18 @@ import Toybox.Lang;
 import Toybox.WatchUi;
 
 // Builds the phone relay controls. ATAK owns identity and reporting.
+(:extendedCode)
 function buildTakServerMenu() as WatchUi.Menu2 {
     var menu = createMenu(WatchUi.loadResource(Rez.Strings.MenuTitleTakServer));
     addMenuEntry(menu, WatchUi.loadResource(Rez.Strings.LabelTakPlaceholder), null, :placeholderNotice);
     addMenuEntry(menu, connectActionLabel(), null, :toggleConnect);
     return menu;
 }
+(:extendedCode)
 function connectActionLabel() as String {
     return WatchUi.loadResource(Rez.Strings.LabelConnect);
 }
+(:extendedCode)
 class TakServerMenuDelegate extends WatchUi.Menu2InputDelegate {
     var app as StandaloneApp;
     var menu as WatchUi.Menu2;

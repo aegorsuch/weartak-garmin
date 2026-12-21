@@ -1,0 +1,4 @@
+project.manifest = manifest-instinct.xml
+base.sourcePath = source;source-light
+base.resourcePath = resources
+base.excludeAnnotations = nativeMap

@@ -7,6 +7,7 @@ import Toybox.Time;
 import Toybox.Timer;
 import Toybox.WatchUi;
 
+(:extendedCode)
 class PhoneRelayListener extends Communications.ConnectionListener {
     var client;
     var generation as Number;
@@ -31,6 +32,7 @@ class PhoneRelayListener extends Communications.ConnectionListener {
 }
 
 
+(:extendedCode)
 class PointReplyListener extends Communications.ConnectionListener {
     var client;
     var messageId as String;
@@ -69,6 +71,7 @@ class MarkerDeleteListener extends Communications.ConnectionListener {
 }
 
 // Relays watch input to ATAK; server connectivity, credentials, identity, and PLI stay on the phone.
+(:extendedCode)
 class BloodhoundRelayListener extends Communications.ConnectionListener {
     var client;
     var generation as Number;
@@ -183,6 +186,7 @@ class TakClient {
     }
 
     function startRelayRuntime() as Void {
+        if (!phoneRelayAvailable()) { return; }
         outboxTimer.start(method(:flushPointReplies), 5000, true);
         var listener = new PhoneRelayListener(self);
         Communications.registerForPhoneAppMessages(listener.method(:onPhoneMessage));
@@ -219,6 +223,10 @@ class TakClient {
     function relayLabel(key as String) as String {
         // A localizable resource dictionary avoids the legacy 254-string-symbol limit.
         return (WatchUi.loadResource(Rez.JsonData.RelayLabels) as Dictionary).get(key) as String;
+    }
+
+    function phoneRelayAvailable() as Boolean {
+        return platformPhoneRelayAvailable();
     }
 
     function loadOfflineValue(key as String) {
@@ -995,6 +1003,7 @@ class TakClient {
             && session instanceof String && relaySession.equals(session as String);
     }
 
+    (:extendedCode)
     function settingsTransactionId(payload as Dictionary) as String? {
         if (!payload.hasKey("transactionId")) { return null; }
         var value = payload.get("transactionId");
@@ -1004,6 +1013,7 @@ class TakClient {
         return value as String;
     }
 
+    (:extendedCode)
     function releasePhoneManagement() as String? {
         if (phoneSettingsCallback == null) { return "Settings are not available"; }
         var error = phoneSettingsCallback.invoke(null);
@@ -1012,6 +1022,7 @@ class TakClient {
         return null;
     }
 
+    (:extendedCode)
     function receivePhoneManagementRelease(envelope as Dictionary, request as Dictionary) as Void {
         var requestId = request.get("requestId");
         var session = envelope.get("relaySession");
@@ -1034,6 +1045,7 @@ class TakClient {
         transmit("phone_management_release_ack", ack);
     }
 
+    (:extendedCode)
     function isValidSettingsTransactionId(value as String) as Boolean {
         if (value.length() != 36) { return false; }
         var hexadecimal = "0123456789abcdefABCDEF";
@@ -1055,6 +1067,7 @@ class TakClient {
         return true;
     }
 
+    (:extendedCode)
     function applyPhoneSettings(payload as Dictionary, transactionId as String?) as Void {
         if (phoneSettingsCallback == null) {
             transmitSettingsAck(transactionId, false, "Settings are not available");
@@ -1071,6 +1084,7 @@ class TakClient {
         }
     }
 
+    (:extendedCode)
     function transmitSettingsAck(transactionId as String?, ok as Boolean, error as String?) as Void {
         var payload = {"ok" => ok};
         if (transactionId != null) { payload.put("transactionId", transactionId); }
@@ -1078,6 +1092,7 @@ class TakClient {
         transmit("settings_set_ack", payload);
     }
 
+    (:extendedCode)
     function sendWatchSettings(transactionId as String?) as Void {
         if (watchSettingsCallback == null) { return; }
         var settings = watchSettingsCallback.invoke();
@@ -1088,6 +1103,7 @@ class TakClient {
         }
     }
 
+    (:extendedCode)
     function sendUserProfile(request as Dictionary) as Void {
         if (userProfileCallback == null) { return; }
         var profile = userProfileCallback.invoke();
@@ -1165,6 +1181,7 @@ class TakClient {
         return System.getDeviceSettings().uniqueIdentifier;
     }
 
+    (:extendedCode)
     function applyRelayUnitPreference(payload as Dictionary) as Void {
         var version = payload.get("unitPrefsVersion");
         if (version == null) { return; }
