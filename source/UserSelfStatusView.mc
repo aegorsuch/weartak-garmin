@@ -14,8 +14,9 @@ function buildUserStatusMenu(app as StandaloneApp, kind as Symbol) as WatchUi.Me
     addMenuEntry(menu, "Edit", saved == null ? "Not saved" : "Saved on watch", :editStatus);
     addToggleEntry(menu, "Share in phone PLI", enabled, :shareStatus);
     addMenuEntry(menu, "Clear saved status", null, :clearStatus);
+    var client = app.getTakClient();
     addMenuEntry(menu, "Phone relay",
-        app.getTakClient().phoneRelayAvailable() ? "Delivery not confirmed" : "Unavailable", :statusInfo);
+        client.isConnected() && client.selfStatus.supported ? "Delivery not confirmed" : "Unavailable", :statusInfo);
     return menu;
 }
 

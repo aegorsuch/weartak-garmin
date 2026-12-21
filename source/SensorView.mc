@@ -4,6 +4,7 @@ import Toybox.Sensor;
 import Toybox.System;
 import Toybox.WatchUi;
 
+(:extendedCode)
 class EnvironmentalSensorsView extends WatchUi.View {
     var app as StandaloneApp;
 
@@ -36,6 +37,7 @@ class EnvironmentalSensorsView extends WatchUi.View {
     }
 }
 
+(:extendedCode)
 class PhysiologicalSensorsView extends WatchUi.View {
     var app as StandaloneApp;
 
@@ -68,6 +70,7 @@ class PhysiologicalSensorsView extends WatchUi.View {
     }
 }
 
+(:extendedCode)
 class BloodhoundCompassView extends WatchUi.View {
     var app as StandaloneApp;
 
@@ -75,6 +78,8 @@ class BloodhoundCompassView extends WatchUi.View {
         View.initialize();
         app = application;
     }
+
+    function onShow() as Void { app.requestPositionForAction("navigation"); }
 
     function onUpdate(dc) {
         var screenWidth = System.getDeviceSettings().screenWidth;
@@ -88,10 +93,11 @@ class BloodhoundCompassView extends WatchUi.View {
         drawCompass(dc, centerX, centerY - 4, 54);
         var mapView = app.getMapView();
         if (mapView.isBloodhoundActive()) {
+            dc.drawBitmap(centerX + 82, centerY - 16, WatchUi.loadResource(mapView.bloodhoundTargetIcon()));
             var bearing = mapView.getBloodhoundBearingDegrees();
             drawArrow(dc, centerX, centerY - 4, bearing, 42);
             dc.drawText(centerX, centerY + 58, Graphics.FONT_XTINY, mapView.getBloodhoundTitle(), Graphics.TEXT_JUSTIFY_CENTER);
-            dc.drawText(centerX, centerY + 76, Graphics.FONT_XTINY, mapView.followingRouteId != null ? mapView.routeProgress() : app.text(Rez.Strings.TextRange) + ": " + mapView.getBloodhoundRangeMeters().toString() + " m", Graphics.TEXT_JUSTIFY_CENTER);
+            dc.drawText(centerX, centerY + 76, Graphics.FONT_XTINY, mapView.followingRouteId != null ? mapView.routeProgress() : app.text(Rez.Strings.TextRange) + ": " + app.formatDistance(mapView.getBloodhoundRangeMeters(), 0), Graphics.TEXT_JUSTIFY_CENTER);
             dc.drawText(centerX, centerY + 94, Graphics.FONT_XTINY, mapView.followingRouteId != null ? mapView.routeRemainingLabel() : app.text(Rez.Strings.TextBearing) + ": " + bearing.toString() + " deg", Graphics.TEXT_JUSTIFY_CENTER);
         } else {
             drawArrow(dc, centerX, centerY - 4, 0, 42);
@@ -125,6 +131,7 @@ class BloodhoundCompassView extends WatchUi.View {
 
 }
 
+(:extendedCode)
 class DiagnosticsView extends WatchUi.View {
     var app as StandaloneApp;
 
@@ -139,7 +146,7 @@ class DiagnosticsView extends WatchUi.View {
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
         var screenWidth = System.getDeviceSettings().screenWidth;
         var centerX = screenWidth / 2;
-        dc.drawText(centerX, 8, Graphics.FONT_MEDIUM, "Diagnostics", Graphics.TEXT_JUSTIFY_CENTER);
+        dc.drawText(centerX, 8, Graphics.FONT_MEDIUM, "Device Status", Graphics.TEXT_JUSTIFY_CENTER);
         var stats = System.getSystemStats();
         drawReading(dc, screenWidth, 44, "Version", app.getAppVersion());
         drawReading(dc, screenWidth, 68, "Device", System.getDeviceSettings().partNumber);
@@ -155,6 +162,7 @@ class DiagnosticsView extends WatchUi.View {
     }
 }
 
+(:extendedCode)
 class SensorViewDelegate extends WatchUi.InputDelegate {
     function onKey(evt) {
         if (evt.getKey() == WatchUi.KEY_ESC) {

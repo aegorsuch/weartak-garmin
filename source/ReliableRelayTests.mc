@@ -5,52 +5,9 @@ import Toybox.Test;
 import Toybox.WatchUi;
 
 (:test)
-function selfStatusRequiresCurrentCapability(logger) as Boolean {
-    var relay = new TestSelfStatusRelay();
-    relay.applyRelayStatus({"relaySession" => "old", "reliableDelivery" => true, "selfStatus" => 1});
-    relay.flushPointReplies();
-    Test.assertEqual(relay.envelopes.size(), 0);
-    relay.applyRelayStatus({"relaySession" => relay.relaySession, "reliableDelivery" => true});
-    Test.assertEqual(relay.envelopes.size(), 0);
-    relay.applyRelayStatus({"relaySession" => relay.relaySession, "reliableDelivery" => true, "selfStatus" => 1});
-    Test.assertEqual(relay.envelopes.size(), 1);
-    var envelope = relay.envelopes[0];
-    var payload = envelope.get("payload") as Dictionary;
-    Test.assertEqual(envelope.get("msgType"), "self_status");
-    Test.assertEqual(payload.get("session"), "test-session");
-    Test.assertEqual(payload.get("deviceUid"), "watch-1");
-    Test.assertEqual(payload.get("model"), "GARMIN");
-    Test.assertEqual(payload.get("version"), 1);
-    Test.assertEqual(payload.get("seq"), 1);
-    Test.assertEqual((payload.get("ppe") as Dictionary).get("level"), "MOPP 1");
-    relay.clock += 119999;
-    relay.flushPointReplies();
-    Test.assertEqual(relay.envelopes.size(), 1);
-    relay.clock++;
-    relay.flushPointReplies();
-    Test.assertEqual(relay.envelopes.size(), 2);
-    Test.assertEqual((relay.envelopes[1].get("payload") as Dictionary).get("seq"), 2);
-    return true;
-}
-
-(:test)
-function selfStatusRefreshSurvivesInvalidReplyStorage(logger) as Boolean {
-    var relay = new TestSelfStatusRelay();
-    relay.applyRelayStatus({"relaySession" => relay.relaySession, "reliableDelivery" => true, "selfStatus" => 1});
-    Test.assertEqual(relay.envelopes.size(), 1);
-    relay.pointReplies.restoreFailed = true;
-    relay.clock += 120000;
-    relay.flushPointReplies();
-    Test.assertEqual(relay.envelopes.size(), 2);
-    Test.assertEqual((relay.envelopes[1].get("payload") as Dictionary).get("seq"), 2);
-    return true;
-}
-
-(:test)
 function selfStatusDraftPersistenceAndSharing(logger) as Boolean {
-    var relay = new TestSelfStatusRelay();
+    var relay = new TestUserStatusRelay();
     var status = new UserSelfStatus(relay);
-    relay.selfStatusCallback = status.method(:snapshot);
     Test.assert(status.validTimestamp("2024-02-29T23:59:59Z"));
     Test.assert(!status.validTimestamp("2023-02-29T23:59:59Z"));
     Test.assert(!status.validTimestamp("2024-01-01T24:00:00Z"));
@@ -78,7 +35,6 @@ function selfStatusDraftPersistenceAndSharing(logger) as Boolean {
     relay.applyRelayStatus({"relaySession" => relay.relaySession, "reliableDelivery" => true, "selfStatus" => 1});
     Test.assertEqual(relay.envelopes.size(), 1);
     var sent = relay.envelopes[0].get("payload") as Dictionary;
-    Test.assertEqual((sent.get("ppe") as Dictionary).get("level"), "MOPP 2");
     Test.assertEqual((sent.get("lace") as Dictionary).get("urgentWia"), 2);
     var restored = new UserSelfStatus(relay);
     Test.assert(restored.ppeEnabled && restored.laceEnabled);
@@ -97,7 +53,6 @@ function selfStatusDraftPersistenceAndSharing(logger) as Boolean {
     Test.assertEqual(relay.envelopes.size(), 2);
     var cleared = relay.envelopes[1].get("payload") as Dictionary;
     Test.assert(cleared.get("lace") == null);
-    Test.assertEqual((cleared.get("ppe") as Dictionary).get("level"), "MOPP 2");
     Test.assertEqual(cleared.get("seq"), 2);
     Test.assert(status.setEnabled(:ppe, false));
     Test.assertEqual(relay.envelopes.size(), 3);
@@ -114,7 +69,7 @@ function selfStatusDraftPersistenceAndSharing(logger) as Boolean {
 (:test)
 function selfStatusUsesDeviceStorage(logger) as Boolean {
     Application.Storage.deleteValue("testUserSelfStatus");
-    var relay = new TestStoredSelfStatusRelay();
+    var relay = new TestStoredUserStatusRelay();
     var status = new UserSelfStatus(relay);
     Test.assert(status.savePpe("None"));
     var draft = status.newLaceDraft();
@@ -137,7 +92,7 @@ function selfStatusUsesDeviceStorage(logger) as Boolean {
 function selfStatusEditorKeepsDraftSeparate(logger) as Boolean {
     var app = Application.getApp() as StandaloneApp;
     var original = app.selfStatus;
-    var relay = new TestSelfStatusRelay();
+    var relay = new TestUserStatusRelay();
     var status = new UserSelfStatus(relay);
     app.selfStatus = status;
     var draft = status.newLaceDraft();
@@ -177,13 +132,14 @@ class TestReliableRelay extends TakClient {
 
     function initialize() {
         TakClient.initialize();
+        relayEnabled = true;
         status = :connected;
         relaySession = "test-session";
         addEvent("test-event", null);
     }
 
     function startRelayRuntime() as Void {}
-    function phoneRelayAvailable() as Boolean { return true; }
+    function stopRelayRuntime() as Void { relayRuntimeRunning = false; }
     function loadOfflineValue(key as String) { return stored.get(key); }
     function saveOfflineValue(key as String, value) as Boolean {
         if (!storageAvailable) { return false; }
@@ -192,7 +148,7 @@ class TestReliableRelay extends TakClient {
     }
     function relayNow() as Number { return clock; }
     function relayEpochNow() as Number { return epoch; }
-    function transmitEnvelope(envelope as Dictionary, listener as Communications.ConnectionListener) as Void {
+    function deliverEnvelope(envelope as Dictionary, listener as Communications.ConnectionListener) as Void {
         envelopes.add(envelope);
         listeners.add(listener);
     }
@@ -221,15 +177,11 @@ class TestReliableRelay extends TakClient {
 }
 
 (:test)
-class TestSelfStatusRelay extends TestReliableRelay {
+class TestUserStatusRelay extends TestReliableRelay {
     function initialize() {
         TestReliableRelay.initialize();
-        pointReplies.replies = [];
-        selfStatusCallback = method(:snapshot);
     }
 
-    function selfStatusDeviceUid() { return "watch-1"; }
-    function snapshot() { return {"ppe" => {"level" => "MOPP 1", "savedAt" => null}}; }
     function completeLaceDraft(draft as Dictionary) as Void {
         var levels = ["liquid", "ammo", "casualty", "equipment"];
         for (var i = 0; i < levels.size(); i++) { draft.put(levels[i], "GREEN"); }
@@ -239,13 +191,13 @@ class TestSelfStatusRelay extends TestReliableRelay {
 }
 
 (:test)
-class TestStoredSelfStatusRelay extends TestSelfStatusRelay {
+class TestStoredUserStatusRelay extends TestUserStatusRelay {
     function loadOfflineValue(key as String) {
         return key.equals("userSelfStatus") ? Application.Storage.getValue("testUserSelfStatus")
-            : TestReliableRelay.loadOfflineValue(key);
+            : TestUserStatusRelay.loadOfflineValue(key);
     }
     function saveOfflineValue(key as String, value) as Boolean {
-        if (!key.equals("userSelfStatus")) { return TestReliableRelay.saveOfflineValue(key, value); }
+        if (!key.equals("userSelfStatus")) { return TestUserStatusRelay.saveOfflineValue(key, value); }
         Application.Storage.setValue("testUserSelfStatus", value);
         return true;
     }
@@ -607,32 +559,41 @@ class TestRelayMenuDelegate extends NetworkPreferencesDelegate {
 (:test)
 function reliableRelayCompanionMenuToggle(logger) as Boolean {
     var app = Application.getApp() as StandaloneApp;
-    var menu = buildTakRelayMenu(app);
+    var menu = buildNetworkPreferencesMenu(app);
     var relay = new TestReliableRelay();
     relay.status = :idle;
+    relay.relayEnabled = false;
     var delegate = new TestRelayMenuDelegate(app, menu, relay);
     var companion = menu.getItem(menu.findItemById(:wearTakCompanionRelay));
-    var atak = menu.getItem(menu.findItemById(:atakRelayToggle));
-    Test.assert(companion != null && atak != null);
-    Test.assertEqual(companion.getLabel(), "WearTAK Companion");
-    Test.assert(menu.findItemById(:wearTakCompanionSetup) >= 0);
+    Test.assert(companion instanceof WatchUi.ToggleMenuItem);
+    Test.assertEqual(companion.getLabel(), relay.relayLabel("title"));
+    Test.assert(menu.findItemById(:atakRelayToggle) < 0);
+    Test.assert(buildTakRelayMenu(app).findItemById(:wearTakCompanionSetup) >= 0);
     delegate.onClientStatusChanged();
-    Test.assertEqual(companion.getSubLabel(), toolToggleLabel(false));
-    Test.assertEqual(atak.getSubLabel(), toolToggleLabel(false));
+    Test.assert(companion.getSubLabel() == null);
+    Test.assert(!(companion as WatchUi.ToggleMenuItem).isEnabled());
     delegate.onSelect(companion);
     Test.assertEqual(relay.status, :connecting);
     Test.assertEqual(relay.envelopes.size(), 1);
-    Test.assertEqual(companion.getSubLabel(), toolToggleLabel(true));
-    Test.assertEqual(atak.getSubLabel(), toolToggleLabel(true));
-    delegate.onSelect(atak);
+    var hello = relay.envelopes[0].get("payload") as Dictionary;
+    Test.assertEqual(hello.get("unitPrefsVersion"), 1);
+    Test.assertEqual(hello.get("relaySession"), relay.relaySession);
+    Test.assert(companion.getSubLabel() == null);
+    Test.assert((companion as WatchUi.ToggleMenuItem).isEnabled());
+    relay.onRelayTransmitError();
+    delegate.onClientStatusChanged();
+    Test.assert((companion as WatchUi.ToggleMenuItem).isEnabled());
+    Test.assert(companion.getSubLabel() == null);
+    delegate.onSelect(companion);
     Test.assertEqual(relay.status, :idle);
-    Test.assertEqual(companion.getSubLabel(), toolToggleLabel(false));
-    Test.assertEqual(atak.getSubLabel(), toolToggleLabel(false));
-    delegate.onSelect(atak);
+    Test.assert(companion.getSubLabel() == null);
+    Test.assert(!(companion as WatchUi.ToggleMenuItem).isEnabled());
+    delegate.onSelect(companion);
     Test.assertEqual(relay.status, :connecting);
     delegate.onSelect(companion);
     Test.assertEqual(relay.status, :idle);
     Test.assertEqual(relay.pointReplies.replies.size(), 1);
-    Test.assertEqual(companion.getSubLabel(), atak.getSubLabel());
+    Test.assert(!(companion as WatchUi.ToggleMenuItem).isEnabled());
+    Test.assert(companion.getSubLabel() == null);
     return true;
 }

@@ -79,8 +79,12 @@ try {
     $jungle = Join-Path $root "monkey.jungle"
     $program = Join-Path $OutputDirectory "tests.prg"
     Invoke-Compiler @("-f", $jungle, "-d", $TestDevice, "-t", "-o", $program, "-y", $key)
-    if (Get-Process -Name simulator -ErrorAction SilentlyContinue) {
+    $existingSimulators = @(Get-CimInstance Win32_Process -Filter "Name = 'simulator.exe'")
+    if ($existingSimulators | Where-Object { $_.ThreadCount -gt 0 }) {
         throw "Use a dedicated runner with no existing Garmin simulator session."
+    }
+    if ($existingSimulators.Count -gt 0) {
+        Write-Warning "Ignoring exited zero-thread simulator process entries; no simulator is running."
     }
     $simulator = Start-Process (Join-Path $SdkPath "bin\simulator.exe") -PassThru
     Start-Sleep -Seconds 5
@@ -99,7 +103,7 @@ try {
     Get-Content $testLog | Write-Host
     $result = Get-Content -Raw $testLog
     $summary = [regex]::Match($result, '(?m)^PASSED \(passed=([1-9][0-9]*), failed=0, errors=0\)\s*\z')
-    $ran = [regex]::Match($result, '(?m)^Ran ([1-9][0-9]*) tests\s*$')
+    $ran = [regex]::Match($result, '(?m)^Ran ([1-9][0-9]*) tests?\s*$')
     # SDK 9.2's Java launcher misparses its simulator's passing summary and exits 1.
     # Require an exact, complete zero-failure summary instead of trusting that exit code alone.
     if ($testProcess.ExitCode -notin @(0, 1) -or -not $summary.Success -or -not $ran.Success -or

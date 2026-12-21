@@ -109,7 +109,6 @@
     <string id="TextGaitTracking">Penjejakan Gaya Berjalan</string>
     <string id="TextGateRunner">Gate Runner</string>
     <string id="TextGunshot">Tembakan</string>
-    <string id="TextGunshotInjury">Kecederaan Tembakan</string>
     <string id="TextHeartRate">Kadar Denyutan Jantung</string>
     <string id="TextHeartRateThreshold">Ambang Kadar Denyutan Jantung</string>
     <string id="TextHeight">Tinggi</string>
@@ -207,4 +206,10 @@
     <string id="PickerShowOnMap">Tunjuk pada peta</string>
     <string id="PickerDetails">Butiran</string>
     <string id="PickerRemaining">Baki $1$</string>
+    <string id="TopMetricAlertThresholds">Alert thresholds</string>
+    <string id="TopMetricEnableAlerts">Enable alerts</string>
+    <string id="TopMetricPhysioMonitors">Physiological monitors</string>
+    <string id="TopMetricSkinTemp">Skin Temp</string>
+    <string id="TopMetricSteps">Steps</string>
+    <string id="TopMetricTitle">Top Display Metric</string>
 </resources>

@@ -25,6 +25,10 @@ class PhoneRelayListener extends Communications.ConnectionListener {
     function onError() as Void {
         if (generation == client.relayGeneration) { client.onRelayTransmitError(); }
     }
+
+    function onPhoneMessage(message as Communications.PhoneAppMessage) as Void {
+        if (generation == client.relayGeneration && client.relayEnabled) { client.onPhoneMessage(message); }
+    }
 }
 
 
@@ -47,6 +51,22 @@ class PointReplyListener extends Communications.ConnectionListener {
 
     function onError() as Void {
         if (attempt == client.pointReplyAttempt) { client.onPointReplyError(messageId); }
+    }
+}
+
+class MarkerDeleteListener extends Communications.ConnectionListener {
+    var client;
+    var generation as Number;
+    function initialize(relayClient) {
+        ConnectionListener.initialize();
+        client = relayClient;
+        generation = client.relayGeneration;
+    }
+    function onComplete() as Void {}
+    function onError() as Void {
+        if (!client.relayEnabled || generation != client.relayGeneration) { return; }
+        System.println("Garmin marker deletion handoff failed; remote deletion unconfirmed");
+        WatchUi.showToast("Removed locally; remote delete unconfirmed", null);
     }
 }
 
@@ -73,8 +93,23 @@ class BloodhoundRelayListener extends Communications.ConnectionListener {
     }
 }
 
-(:extendedCode)
+class RouteNavigationRelayListener extends Communications.ConnectionListener {
+    var client;
+    var generation as Number;
+    var payload as Dictionary;
+    function initialize(relayClient, command as Dictionary) {
+        ConnectionListener.initialize();
+        client = relayClient; generation = client.relayGeneration; payload = command;
+    }
+    function onComplete() as Void {}
+    function onError() as Void {
+        if (generation == client.relayGeneration) { client.routeNavigationSync.transportError(payload); }
+    }
+}
+
 class TakClient {
+    var relayEnabled as Boolean = false;
+    var relayRuntimeRunning as Boolean = false;
     var status as Symbol = :idle;
     var lastResponseCode as Number?  = null;
     var lastPosition as Position.Info?  = null;
@@ -94,7 +129,8 @@ class TakClient {
     var watchSettingsCallback as Method? = null;
     var dataSync as DataSyncClient;
     var bloodhoundSync as BloodhoundSync;
-    var verboseLoggingEnabled as Boolean = false;
+    var routeNavigationSync as RouteNavigationSync;
+    var selfStatus as SelfStatusSync;
     var lastRelayMessageType as String? = null;
     var lastRelayMessageTime as Time.Moment? = null;
     var pointReplies as OfflineRelayQueue;
@@ -112,21 +148,27 @@ class TakClient {
     var pointReplyRetryAt as Number = 0;
     var pointReplyRetryDelay as Number = 5000;
     var userProfileCallback as Method? = null;
-    var selfStatusCallback as Method? = null;
-    var selfStatusSupported as Boolean = false;
-    var selfStatusSequence as Number = 0;
-    var selfStatusSentAt as Number? = null;
-    var selfStatusActive as Boolean = false;
+    var locationRequestSequence as Number = 0;
+    var phoneLocationSupported as Boolean = false;
+    var markerDeleteSupported as Boolean = false;
+    var unitPreferencesCallback as Method? = null;
+    var relayReadyCallback as Method? = null;
+    var relayStatusAccepted as Boolean = false;
+    var relayReadyNotified as Boolean = false;
 
     function initialize() {
+        selfStatus = new SelfStatusSync(self);
         dataSync = new DataSyncClient(self);
         bloodhoundSync = new BloodhoundSync();
         bloodhoundSync.sendCallback = method(:sendBloodhoundMessage);
         bloodhoundSync.reportErrorCallback = method(:reportBloodhoundError);
+        routeNavigationSync = new RouteNavigationSync(bloodhoundSync);
+        routeNavigationSync.sendCallback = method(:sendRouteNavigationMessage);
         pointReplies = new OfflineRelayQueue();
         var sequence = loadOfflineValue("pointReplySequence");
         if (sequence instanceof Number) { pointReplySequence = sequence; }
         pointReplies.restore(loadOfflineValue("pointReplies"), relayEpochNow());
+        discardLegacyQueuedMarkerDeletes();
         if (pointReplies.expiredOnRestore > 0) {
             System.println("TAK offline events expired during restart");
         }
@@ -140,13 +182,47 @@ class TakClient {
             if (type instanceof String) { alertType = type; }
         }
         outboxTimer = new Timer.Timer();
-        startRelayRuntime();
+        relayEnabled = loadOfflineValue("companionRelayEnabled") == true;
     }
 
     function startRelayRuntime() as Void {
         if (!phoneRelayAvailable()) { return; }
         outboxTimer.start(method(:flushPointReplies), 5000, true);
-        Communications.registerForPhoneAppMessages(method(:onPhoneMessage));
+        var listener = new PhoneRelayListener(self);
+        Communications.registerForPhoneAppMessages(listener.method(:onPhoneMessage));
+    }
+
+    function stopRelayRuntime() as Void {
+        outboxTimer.stop();
+        Communications.registerForPhoneAppMessages(null);
+        relayRuntimeRunning = false;
+    }
+
+    function resumeRelay() as Void {
+        if (relayEnabled) {
+            if (!relayRuntimeRunning) { status = :idle; }
+            connect();
+        }
+    }
+
+    function saveRelayEnabled(enabled as Boolean) as Boolean {
+        if (saveOfflineValue("companionRelayEnabled", enabled)) { return true; }
+        System.println("Companion relay preference not saved; relay state unchanged");
+        WatchUi.showToast(relayLabel("saveFailed"), null);
+        return false;
+    }
+
+    function relayStateLabel() as String {
+        var state = !relayEnabled ? Rez.Strings.LabelDisabled
+            : status == :connected ? Rez.Strings.StatusConnected
+            : status == :connecting ? Rez.Strings.StatusConnecting
+            : status == :failed ? Rez.Strings.StatusFailed : Rez.Strings.StatusIdle;
+        return WatchUi.loadResource(state);
+    }
+
+    function relayLabel(key as String) as String {
+        // A localizable resource dictionary avoids the legacy 254-string-symbol limit.
+        return (WatchUi.loadResource(Rez.JsonData.RelayLabels) as Dictionary).get(key) as String;
     }
 
     function phoneRelayAvailable() as Boolean {
@@ -170,11 +246,10 @@ class TakClient {
             "callsign" => callsign,
             "role" => role,
             "team" => team,
-            "remarks" => "WearTAK Garmin PLI",
             "age" => age,
             "includeBatdok" => includeBatdok
         };
-        if (heartRate != null) { payload.put("hr", heartRate); }
+        if (heartRate != null && !selfStatus.supported) { payload.put("hr", heartRate); }
         if (lastPosition != null && lastPosition.speed != null) {
             payload.put("speed", lastPosition.speed);
         }
@@ -203,6 +278,7 @@ class TakClient {
     }
 
     function activateManualAlert(type as String) as Boolean {
+        if (alerting && alertType.equals(type)) { return true; }
         var previous = alertType;
         alertType = type;
         if (!sendEmergency(:ALERT)) { alertType = previous; return false; }
@@ -213,57 +289,92 @@ class TakClient {
     }
 
     function isConnected() as Boolean {
-        return status == :connected;
+        return relayEnabled && status == :connected;
     }
 
     function connect() as Void {
-        if (!phoneRelayAvailable()) {
-            System.println("TAK phone relay unavailable in experimental build");
-            WatchUi.showToast("Phone relay unavailable", null);
-            return;
+        if (!relayEnabled) {
+            if (!saveRelayEnabled(true)) { return; }
+            relayEnabled = true;
         }
         if (status == :connecting || isConnected()) {
             return;
         }
         status = :connecting;
+        relayStatusAccepted = false;
+        relayReadyNotified = false;
+        selfStatus.reset();
+        if (unitPreferencesCallback != null) { unitPreferencesCallback.invoke(null); }
         if (incomingUserLifecycleCallback != null) { incomingUserLifecycleCallback.invoke("reset", {}); }
         bloodhoundSync.connectionChanged(false);
+        routeNavigationSync.connectionChanged(false);
         chatGroupsSupported = false;
-        selfStatusSupported = false;
-        selfStatusSequence = 0;
-        selfStatusSentAt = null;
-        selfStatusActive = false;
+        phoneLocationSupported = false;
+        markerDeleteSupported = false;
         relayGeneration++;
         pointReplyAttempt++;
         pointReplyInFlight = null;
         relaySession = relayEpochNow().toString() + "-" + relayNow().toString() + "-" + relayGeneration.toString();
         bloodhoundSync.relaySession = relaySession;
+        routeNavigationSync.relaySession = relaySession;
         relayNegotiating = true;
         relayNegotiationAt = relayNow();
         pointReplyRetryAt = 0;
+        if (relayRuntimeRunning) { stopRelayRuntime(); }
+        try {
+            startRelayRuntime();
+            relayRuntimeRunning = true;
+        } catch (error instanceof Lang.Exception) {
+            stopRelayRuntime();
+            relayRuntimeRunning = false;
+            status = :failed;
+            System.println("Companion relay runtime could not start");
+            Diagnostics.record(Diagnostics.RELAY_ERROR);
+            WatchUi.showToast(relayLabel("startFailed"), null);
+            notifyStatusChanged();
+            return;
+        }
         transmit("relay_hello", {"watchLabel" => "Garmin watch", "protocolVersion" => 1,
-            "relaySession" => relaySession, "bloodhoundVersion" => 1, "routeVersion" => 1,
-            "entitySyncVersion" => 2, "watchUid" => System.getDeviceSettings().uniqueIdentifier});
+            "relaySession" => relaySession, "bloodhoundVersion" => 1, "routeVersion" => 1, "routeNavigationVersion" => 1,
+            "entitySyncVersion" => 2, "unitPrefsVersion" => 1,
+            "watchUid" => getWatchDeviceUid()});
         notifyStatusChanged();
     }
 
     function disconnect() as Void {
+        if (!relayEnabled) { return; }
+        if (!saveRelayEnabled(false)) { return; }
         var error = phoneSettingsCallback != null ? releasePhoneManagement() : null;
         if (error != null) {
+            if (!saveRelayEnabled(true)) {
+                System.println("Companion relay disable rollback failed; saved state may differ after restart");
+                WatchUi.showToast(relayLabel("rollbackFailed"), null);
+                return;
+            }
             WatchUi.showToast(error, null);
             return;
         }
+        selfStatus.clearRemote();
+        relayEnabled = false;
+        stopRelayRuntime();
+        relayRuntimeRunning = false;
+        selfStatus.reset();
+        relayStatusAccepted = false;
+        relayReadyNotified = false;
         if (dataSync.requestId != null) { dataSync.fail(Rez.Strings.DataSyncRelayOff); }
         automatedAlertSentAt = {};
         relayGeneration++;
         pointReplyAttempt++;
         pointReplyInFlight = null;
         relayNegotiating = false;
+        relaySession = "";
+        if (unitPreferencesCallback != null) { unitPreferencesCallback.invoke(null); }
         status = :idle;
         chatGroupsSupported = false;
-        selfStatusSupported = false;
-        selfStatusSentAt = null;
+        phoneLocationSupported = false;
+        markerDeleteSupported = false;
         bloodhoundSync.connectionChanged(false);
+        routeNavigationSync.connectionChanged(false);
         if (incomingSourceRemovedCallback != null) { incomingSourceRemovedCallback.invoke("phone-relay"); }
         if (incomingUserLifecycleCallback != null) { incomingUserLifecycleCallback.invoke("reset", {}); }
         notifyStatusChanged();
@@ -271,20 +382,25 @@ class TakClient {
     }
 
     function onRelayTransmitComplete() as Void {
-        if (status != :connecting) {
+        if (!relayEnabled || status != :connecting) {
             return;
         }
         status = :connected;
+        notifyRelayReady();
+        selfStatus.flush(true);
         transmit("entity_sync_request", {"limit" => MAP_RETAINED_LIMIT, "protocolVersion" => 1, "routeVersion" => 1});
-        sendSelfStatus();
         flushPointReplies();
         notifyStatusChanged();
     }
 
     function onRelayTransmitError() as Void {
-        if (status == :idle) {
+        if (!relayEnabled || status == :idle) {
             return;
         }
+        Diagnostics.record(Diagnostics.RELAY_ERROR);
+        selfStatus.reset();
+        relayStatusAccepted = false;
+        relayReadyNotified = false;
         automatedAlertSentAt = {};
         relayGeneration++;
         pointReplyAttempt++;
@@ -292,9 +408,10 @@ class TakClient {
         relayNegotiating = false;
         status = :failed;
         chatGroupsSupported = false;
-        selfStatusSupported = false;
-        selfStatusSentAt = null;
+        phoneLocationSupported = false;
+        markerDeleteSupported = false;
         bloodhoundSync.connectionChanged(false);
+        routeNavigationSync.connectionChanged(false);
         notifyStatusChanged();
         WatchUi.requestUpdate();
     }
@@ -310,12 +427,42 @@ class TakClient {
         return true;
     }
 
+    function sendRouteNavigationMessage(msgType as String, payload as Dictionary) as Boolean {
+        if (!isConnected() || !routeNavigationSync.connected) { return false; }
+        try {
+            transmitEnvelope({"msgType" => msgType, "payload" => payload},
+                new RouteNavigationRelayListener(self, payload));
+        } catch (error) {
+            System.println("TAK route navigation transport failed: " + error.getErrorMessage());
+            return false;
+        }
+        return true;
+    }
+
     function reportBloodhoundError(message as String) as Void {
         System.println("Bloodhound sync: " + message);
         WatchUi.showToast(message, null);
     }
 
     function sendMarker(id as String, location as Position.Location?, type as Symbol, label as String, remark as String) as Boolean {
+        return queueMarker(id, location, type, label, remark, false);
+    }
+
+    function sendSelfMarker(id as String, location as Position.Location?, type as Symbol, label as String, remark as String) as Boolean {
+        return queueMarker(id, location, type, label, remark, phoneLocationSupported);
+    }
+
+    function requestLocation(action as String) as Void {
+        if (!isConnected()) { return; }
+        locationRequestSequence++;
+        var id = "garmin-location-" + relaySession + "-" + relayNow() + "-" + locationRequestSequence;
+        // Fresh-fix hints are immediate controls, not durable TAK writes that could block the outbox.
+        transmit("location_request", {"action" => action, "requestId" => id, "messageId" => id,
+            "createdAt" => relayEpochNow(), "relaySession" => relaySession});
+    }
+
+    function queueMarker(id as String, location as Position.Location?, type as Symbol, label as String,
+            remark as String, atSelf as Boolean) as Boolean {
         var markerType = type == :hostile ? "a-h-G-T" : type == :friendly ? "a-f-G-T" : type == :neutral ? "a-n-G-T" : "a-u-G-T";
         var payload = {
             "uid" => "garmin-marker-" + id,
@@ -323,6 +470,7 @@ class TakClient {
             "title" => label, "remark" => remark, "tStart" => cotTimestamp(Time.now()),
             "tStale" => cotTimestamp(Time.now().add(new Time.Duration(86400)))
         };
+        if (atSelf) { payload.put("locationSource", "phone"); }
         if (location != null) {
             var degrees = location.toDegrees();
             payload.put("lat", degrees[0]);
@@ -332,7 +480,57 @@ class TakClient {
     }
 
     function deleteMarker(id as String) as Boolean {
-        return queueRelay("marker_delete", {"uid" => "garmin-marker-" + id}, "marker-" + id);
+        if (pointReplies.restoreFailed) {
+            WatchUi.showToast(WatchUi.loadResource(Rez.Strings.OfflineStorageFailed), null);
+            return false;
+        }
+        var previous = pointReplies.replies.slice(0, pointReplies.replies.size());
+        var canceledInFlight = false;
+        for (var i = pointReplies.replies.size() - 1; i >= 0; i--) {
+            var entry = pointReplies.replies[i];
+            if (!("marker-" + id).equals(entry.get("key"))
+                    || !(entry.get("msgType").equals("marker") || entry.get("msgType").equals("marker_delete"))) { continue; }
+            if (pointReplyInFlight != null && pointReplyInFlight.equals(entry.get("messageId"))) { canceledInFlight = true; }
+            pointReplies.replies.remove(entry);
+        }
+        if (previous.size() != pointReplies.replies.size() && !savePointReplies()) {
+            pointReplies.replies = previous;
+            return false;
+        }
+        if (canceledInFlight) {
+            pointReplyInFlight = null;
+            pointReplyAttempt++;
+            pointReplyRetryAt = 0;
+            pointReplyRetryDelay = 5000;
+        }
+        if (!isConnected() || !relayStatusAccepted || !markerDeleteSupported) {
+            System.println("Garmin marker removed locally; no compatible connected delete relay");
+            WatchUi.showToast("Removed locally; remote delete unavailable", null);
+            return true;
+        }
+        pointReplySequence++;
+        var now = relayEpochNow();
+        var messageId = "garmin-delete-" + relaySession + "-" + now.toString() + "-" + pointReplySequence.toString();
+        try {
+            transmitEnvelope({"msgType" => "marker_delete", "payload" => {
+                "uid" => "garmin-marker-" + id, "relaySession" => relaySession,
+                "messageId" => messageId, "createdAt" => now
+            }}, new MarkerDeleteListener(self));
+            WatchUi.showToast("Remote delete requested; TAK unconfirmed", null);
+        } catch (error) {
+            System.println("Garmin marker deletion handoff failed: " + error.getErrorMessage());
+            WatchUi.showToast("Removed locally; remote delete unconfirmed", null);
+        }
+        return true;
+    }
+
+    function discardLegacyQueuedMarkerDeletes() as Void {
+        for (var i = pointReplies.replies.size() - 1; i >= 0; i--) {
+            if (pointReplies.replies[i].get("msgType").equals("marker_delete")) {
+                pointReplies.replies.remove(pointReplies.replies[i]);
+                System.println("Garmin discarded legacy queued marker deletion; remote deletion unconfirmed");
+            }
+        }
     }
 
     function sendSosEvent() as Void {
@@ -343,6 +541,9 @@ class TakClient {
         return queueRelay("emergency", {
             "uid" => "garmin-sos", "state" => state == :ALERT ? "ALERT" : "CANCEL",
             "alertType" => alertType,
+            "category" => "Manual Alert",
+            "type" => manualAlertCotType(alertType, state),
+            "priority" => 1,
             "tStart" => cotTimestamp(Time.now()),
             "tStale" => cotTimestamp(Time.now().add(new Time.Duration(86400)))
         }, "manual-alert");
@@ -493,8 +694,10 @@ class TakClient {
             Application.Storage.setValue(key, value);
             return true;
         } catch (error instanceof Lang.StorageFullException) {
+            Diagnostics.record(Diagnostics.STORAGE_ERROR);
             System.println("TAK offline storage full: " + error.getErrorMessage());
         } catch (error instanceof Application.ObjectStoreAccessException) {
+            Diagnostics.record(Diagnostics.STORAGE_ERROR);
             System.println("TAK offline storage unavailable: " + error.getErrorMessage());
         }
         WatchUi.showToast(WatchUi.loadResource(Rez.Strings.OfflineStorageFailed), null);
@@ -529,14 +732,13 @@ class TakClient {
     }
 
     function flushPointReplies() as Void {
+        if (!relayEnabled) { return; }
+        selfStatus.flush(false);
         if (dataSync.requestId != null && System.getTimer() - dataSync.requestedAt >= 65000) {
             dataSync.fail(Rez.Strings.DataSyncTimeout);
         }
         bloodhoundSync.checkTimeouts();
-        if (isConnected() && selfStatusSupported && (selfStatusSentAt == null
-                || (selfStatusActive && relayNow() - selfStatusSentAt >= 120000))) {
-            sendSelfStatus();
-        }
+        routeNavigationSync.checkTimeouts();
         if (pointReplies.restoreFailed) { return; }
         expirePointReplies();
         var now = relayNow();
@@ -555,7 +757,9 @@ class TakClient {
         for (var i = 0; i < pointReplies.replies.size(); i++) {
             var candidate = pointReplies.replies[i];
             var payload = candidate.get("payload") as Dictionary;
-            if (candidate.get("msgType").equals("marker") && payload.get("lat") == null) { continue; }
+            var source = payload.get("locationSource");
+            if (candidate.get("msgType").equals("marker") && payload.get("lat") == null
+                    && (!(source instanceof String) || !source.equals("phone"))) { continue; }
             if (!canRouteChat(candidate.get("msgType") as String, payload)) { continue; }
             reply = candidate;
             break;
@@ -570,6 +774,7 @@ class TakClient {
     }
 
     function sendQueuedPointReply(reply as Dictionary) as Void {
+        if (!relayEnabled) { return; }
         var original = reply.get("payload") as Dictionary;
         var payload = {};
         var keys = original.keys();
@@ -580,6 +785,12 @@ class TakClient {
     }
 
     function transmitEnvelope(envelope as Dictionary, listener as Communications.ConnectionListener) as Void {
+        if (!relayEnabled) { return; }
+        Diagnostics.record(Diagnostics.RELAY_TRANSMITTED);
+        deliverEnvelope(envelope, listener);
+    }
+
+    function deliverEnvelope(envelope as Dictionary, listener as Communications.ConnectionListener) as Void {
         Communications.transmit(envelope, null, listener);
     }
 
@@ -592,6 +803,7 @@ class TakClient {
     }
 
     function retryPointReply(detail as String) as Void {
+        Diagnostics.record(Diagnostics.RELAY_ERROR);
         pointReplyInFlight = null;
         pointReplyAttempt++;
         pointReplyRetryAt = relayNow() + pointReplyRetryDelay;
@@ -601,6 +813,7 @@ class TakClient {
     }
 
     function onPointReplyComplete(id as String) as Void {
+        if (!relayEnabled) { return; }
         if (pointReplyInFlight == null || !pointReplyInFlight.equals(id)) { return; }
         if (relayResultRequired) { return; }
         pointReplyInFlight = null;
@@ -620,6 +833,7 @@ class TakClient {
     }
 
     function onPointReplyError(id as String) as Void {
+        if (!relayEnabled) { return; }
         if (pointReplyInFlight == null || !pointReplyInFlight.equals(id)) { return; }
         retryPointReply("TAK relay: phone handoff failed; event retained for retry");
     }
@@ -645,43 +859,14 @@ class TakClient {
     }
 
     function transmit(msgType as String, payload as Dictionary) as Void {
+        if (!relayEnabled) { return; }
         lastRelayMessageType = "-> " + msgType;
         lastRelayMessageTime = Time.now();
-        if (verboseLoggingEnabled) {
-            System.println("TAK relay out: " + msgType);
-        }
         transmitEnvelope({"msgType" => msgType, "payload" => payload}, new PhoneRelayListener(self));
     }
 
-    function selfStatusDeviceUid() {
-        return System.getDeviceSettings().uniqueIdentifier;
-    }
-
-    function sendSelfStatus() as Void {
-        if (!isConnected() || !selfStatusSupported || selfStatusCallback == null || relaySession.length() == 0) { return; }
-        var uid = selfStatusDeviceUid();
-        if (!(uid instanceof String) || (uid as String).length() == 0) {
-            System.println("TAK self status: watch identity unavailable");
-            return;
-        }
-        var snapshot = selfStatusCallback.invoke();
-        if (!(snapshot instanceof Dictionary)) {
-            System.println("TAK self status: invalid snapshot");
-            return;
-        }
-        selfStatusSequence++;
-        var payload = snapshot as Dictionary;
-        payload.put("version", 1);
-        payload.put("session", relaySession);
-        payload.put("seq", selfStatusSequence);
-        payload.put("deviceUid", uid);
-        payload.put("model", "GARMIN");
-        transmit("self_status", payload);
-        selfStatusActive = payload.get("ppe") != null || payload.get("lace") != null || payload.get("physio") != null;
-        selfStatusSentAt = relayNow();
-    }
-
     function onPhoneMessage(message as Communications.PhoneAppMessage) as Void {
+        if (!relayEnabled) { return; }
         if (!(message.data instanceof Dictionary)) {
             return;
         }
@@ -689,17 +874,17 @@ class TakClient {
     }
 
     function handlePhoneEnvelope(envelope as Dictionary) as Void {
+        if (!relayEnabled) { return; }
         var msgType = envelope.get("msgType");
         var payload = envelope.get("payload");
         if (!(msgType instanceof String) || !(payload instanceof Dictionary)) {
+            Diagnostics.record(Diagnostics.RELAY_ERROR);
             System.println("TAK relay ingress absent: invalid envelope");
             return;
         }
         lastRelayMessageType = "<- " + msgType.toString();
         lastRelayMessageTime = Time.now();
-        if (verboseLoggingEnabled) {
-            System.println("TAK relay in: " + msgType.toString());
-        }
+        Diagnostics.record(Diagnostics.RELAY_RECEIVED);
         if (msgType.equals("route") || msgType.equals("route_remove") || msgType.equals("routes_reset")
                 || msgType.equals("routes_error")) {
             if (incomingRouteCallback != null) { incomingRouteCallback.invoke(msgType, payload); }
@@ -712,6 +897,14 @@ class TakClient {
         }
         if (msgType.equals("bloodhound_control")) {
             bloodhoundSync.receiveControl(payload as Dictionary);
+            return;
+        }
+        if (msgType.equals("phone_route_navigation")) {
+            routeNavigationSync.receiveState(payload);
+            return;
+        }
+        if (msgType.equals("route_navigation_ack")) {
+            routeNavigationSync.receiveAck(payload);
             return;
         }
         if (msgType.equals("bloodhound_control_result")) {
@@ -806,10 +999,11 @@ class TakClient {
 
     function isCurrentEntitySession(envelope as Dictionary) as Boolean {
         var session = envelope.get("relaySession");
-        return (status == :connecting || status == :connected) && relaySession.length() > 0
+        return relayEnabled && (status == :connecting || status == :connected) && relaySession.length() > 0
             && session instanceof String && relaySession.equals(session as String);
     }
 
+    (:extendedCode)
     function settingsTransactionId(payload as Dictionary) as String? {
         if (!payload.hasKey("transactionId")) { return null; }
         var value = payload.get("transactionId");
@@ -819,6 +1013,7 @@ class TakClient {
         return value as String;
     }
 
+    (:extendedCode)
     function releasePhoneManagement() as String? {
         if (phoneSettingsCallback == null) { return "Settings are not available"; }
         var error = phoneSettingsCallback.invoke(null);
@@ -827,6 +1022,7 @@ class TakClient {
         return null;
     }
 
+    (:extendedCode)
     function receivePhoneManagementRelease(envelope as Dictionary, request as Dictionary) as Void {
         var requestId = request.get("requestId");
         var session = envelope.get("relaySession");
@@ -849,6 +1045,7 @@ class TakClient {
         transmit("phone_management_release_ack", ack);
     }
 
+    (:extendedCode)
     function isValidSettingsTransactionId(value as String) as Boolean {
         if (value.length() != 36) { return false; }
         var hexadecimal = "0123456789abcdefABCDEF";
@@ -870,6 +1067,7 @@ class TakClient {
         return true;
     }
 
+    (:extendedCode)
     function applyPhoneSettings(payload as Dictionary, transactionId as String?) as Void {
         if (phoneSettingsCallback == null) {
             transmitSettingsAck(transactionId, false, "Settings are not available");
@@ -886,6 +1084,7 @@ class TakClient {
         }
     }
 
+    (:extendedCode)
     function transmitSettingsAck(transactionId as String?, ok as Boolean, error as String?) as Void {
         var payload = {"ok" => ok};
         if (transactionId != null) { payload.put("transactionId", transactionId); }
@@ -893,6 +1092,7 @@ class TakClient {
         transmit("settings_set_ack", payload);
     }
 
+    (:extendedCode)
     function sendWatchSettings(transactionId as String?) as Void {
         if (watchSettingsCallback == null) { return; }
         var settings = watchSettingsCallback.invoke();
@@ -903,6 +1103,7 @@ class TakClient {
         }
     }
 
+    (:extendedCode)
     function sendUserProfile(request as Dictionary) as Void {
         if (userProfileCallback == null) { return; }
         var profile = userProfileCallback.invoke();
@@ -947,18 +1148,65 @@ class TakClient {
     }
 
     function applyRelayStatus(payload as Dictionary) as Void {
-        if (status == :idle || status == :failed || payload.get("relaySession") != relaySession ||
+        if (!relayEnabled) { return; }
+        if (!isCurrentEntitySession(payload) ||
                 !(payload.get("reliableDelivery") instanceof Boolean)) { return; }
+        applyRelayUnitPreference(payload);
+        var selfStatusSupported = payload.get("selfStatus") instanceof Number && payload.get("selfStatus") == 1;
+        if (!selfStatusSupported) { selfStatus.disable(); }
+        else if (!selfStatus.supported) { selfStatus.supported = true; selfStatus.flush(true); }
         relayResultRequired = payload.get("reliableDelivery") == true;
         chatGroupsSupported = payload.get("chatGroups") == true;
-        selfStatusSupported = payload.get("selfStatus") instanceof Number && payload.get("selfStatus") == 1;
-        selfStatusSentAt = null;
+        phoneLocationSupported = payload.get("phoneLocation") == true;
+        markerDeleteSupported = payload.get("markerDelete") instanceof Number && payload.get("markerDelete") == 1;
         bloodhoundSync.relaySession = relaySession;
         bloodhoundSync.connectionChanged(payload.get("bloodhoundVersion") instanceof Number
             && payload.get("bloodhoundVersion") == 1 && payload.get("bloodhoundControl") == true);
+        routeNavigationSync.relaySession = relaySession;
+        routeNavigationSync.connectionChanged(payload.get("routeNavigationVersion") instanceof Number
+            && payload.get("routeNavigationVersion") == 1);
         relayNegotiating = false;
-        sendSelfStatus();
+        relayStatusAccepted = true;
+        notifyRelayReady();
         flushPointReplies();
+    }
+
+    function notifyRelayReady() as Void {
+        if (!isConnected() || !relayStatusAccepted || relayReadyNotified) { return; }
+        relayReadyNotified = true;
+        if (relayReadyCallback != null) { relayReadyCallback.invoke(); }
+    }
+
+    function getWatchDeviceUid() as String {
+        return System.getDeviceSettings().uniqueIdentifier;
+    }
+
+    (:extendedCode)
+    function applyRelayUnitPreference(payload as Dictionary) as Void {
+        var version = payload.get("unitPrefsVersion");
+        if (version == null) { return; }
+        if (!(version instanceof Number) || version != 1) {
+            System.println("TAK relay unit preference ignored: unsupported capability version");
+            return;
+        }
+        var preferences = payload.get("unitPrefs");
+        if (!(preferences instanceof Dictionary)) {
+            System.println("TAK relay unit preference ignored: invalid preferences");
+            return;
+        }
+        var rangePreference = (preferences as Dictionary).get("rab_rng_units_pref");
+        if (!(rangePreference instanceof String)) {
+            System.println("TAK relay unit preference ignored: invalid range preference");
+            return;
+        }
+        var units = distanceUnitsForAtakRangePreference(rangePreference as String);
+        if (units == null) {
+            System.println("TAK relay unit preference ignored: unsupported range preference");
+            return;
+        }
+        if (unitPreferencesCallback != null) {
+            unitPreferencesCallback.invoke(units as String);
+        }
     }
 
     function canRouteChat(msgType as String, payload as Dictionary) as Boolean {
@@ -973,6 +1221,10 @@ class TakClient {
         var longitude = entity.get("lon");
         var cotType = entity.get("type");
         entity.put("__source", "phone-relay");
+        if (uid != null && cotType instanceof String && cotType.equals("t-x-d-d")) {
+            incomingCotCallback.invoke(uid.toString(), null, null, cotType, null, null, null, entity);
+            return;
+        }
         if (uid != null && cotType instanceof String && isIncomingAlertCleared(cotType, entity)) {
             incomingCotCallback.invoke(uid.toString(), null, null, cotType, null, null, null, entity);
             return;
@@ -1009,19 +1261,16 @@ class TakClient {
     }
 
     function cotTimestamp(moment as Time.Moment) as String {
-        var info = Time.Gregorian.info(moment, Time.FORMAT_SHORT);
+        var info = Time.Gregorian.utcInfo(moment, Time.FORMAT_SHORT);
         return info.year.format("%04d") + "-" + info.month.format("%02d") + "-" + info.day.format("%02d")
             + "T" + info.hour.format("%02d") + ":" + info.min.format("%02d") + ":" + info.sec.format("%02d") + "Z";
     }
 
     function notifyStatusChanged() as Void {
+        Diagnostics.record(isConnected() ? Diagnostics.RELAY_CONNECTED : Diagnostics.RELAY_DISCONNECTED);
         if (statusCallback != null) {
             statusCallback.invoke();
         }
-    }
-
-    function setVerboseLogging(enabled as Boolean) as Void {
-        verboseLoggingEnabled = enabled;
     }
 
     function getLastRelayMessageSummary() as String {

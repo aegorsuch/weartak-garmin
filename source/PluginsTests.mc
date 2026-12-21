@@ -1,6 +1,22 @@
 import Toybox.Lang;
+import Toybox.Graphics;
 import Toybox.Test;
 import Toybox.WatchUi;
+
+(:test)
+function pluginGlyphsDrawWithinNativeRows(logger) as Boolean {
+    var bitmap = Graphics.createBufferedBitmap({:width => 32, :height => 32});
+    var dc = (bitmap.get() as Graphics.BufferedBitmap).getDc();
+    var kinds = [:commands, :ditto, :everywhereComms, :goTenna, :somewearLabs, :sensorManager, :mopp, :lace, :dataSync];
+    for (var i = 0; i < kinds.size(); i++) {
+        var glyph = new PluginGlyph(kinds[i]);
+        Test.assertEqual(glyph.kind, kinds[i]);
+        Test.assertEqual(glyph.width, 24);
+        Test.assertEqual(glyph.height, 24);
+        glyph.draw(dc);
+    }
+    return true;
+}
 
 (:test)
 function pluginsPlaceholdersStayOff(logger) as Boolean {
@@ -9,6 +25,12 @@ function pluginsPlaceholdersStayOff(logger) as Boolean {
     var delegate = new ToolPreferencesDelegate(app);
     Test.assertEqual(menu.getItem(1).getId(), :dataSync);
     Test.assert(!(menu.getItem(1) instanceof WatchUi.ToggleMenuItem));
+    Test.assert(menu.getItem(1) instanceof WatchUi.IconMenuItem);
+    Test.assertEqual(menu.getItem(1).getSubLabel(), ">");
+    Test.assertEqual(menu.getItem(5).getId(), :laceStatus);
+    Test.assert(menu.getItem(5) instanceof WatchUi.IconMenuItem);
+    Test.assertEqual(menu.getItem(6).getId(), :mopp);
+    Test.assert(menu.getItem(6) instanceof WatchUi.IconMenuItem);
     Test.assertEqual(menu.getItem(7).getId(), :sensorManager);
     Test.assert(!(menu.getItem(7) instanceof WatchUi.ToggleMenuItem));
     Test.assertEqual(menu.getItem(7).getLabel(), "Sensor Manager");
@@ -22,6 +44,7 @@ function pluginsPlaceholdersStayOff(logger) as Boolean {
         Test.assertEqual(item.getLabel(), labels[i]);
         Test.assertEqual(item.getId(), ids[i]);
         Test.assertEqual(item.getSubLabel(), subtitles[i]);
+        Test.assertEqual(new PluginGlyph(ids[i]).width, 24);
         Test.assert(!item.isEnabled());
         for (var tap = 0; tap < 3; tap++) {
             delegate.onSelect(item);
@@ -51,7 +74,7 @@ function pluginsSortAllEntriesCaseInsensitively(logger) as Boolean {
     ];
     var menu = buildPluginsMenuWithItems(extra);
     var expected = [:alpha, :bravo, :commands, :dataSync, :ditto, :echo, :everywhereComms,
-        :goTenna, :laceStatus, :moppStatus, :sensorManager, :somewearLabs, :sameLabel, :zulu];
+        :goTenna, :laceStatus, :mopp, :sensorManager, :somewearLabs, :sameLabel, :zulu];
     for (var i = 0; i < expected.size(); i++) {
         Test.assertEqual(menu.getItem(i).getId(), expected[i]);
     }

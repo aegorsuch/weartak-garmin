@@ -46,6 +46,10 @@ function openChatConversation(app as StandaloneApp, room as Dictionary) as Void 
         new ChatConversationDelegate(app, room), WatchUi.SLIDE_LEFT);
 }
 
+function chatQuickReplyMenuLabel(value as String) as String {
+    return value.length() <= 20 ? value : value.substring(0, 17) + "...";
+}
+
 (:extendedCode)
 class ChatMenuDelegate extends WatchUi.Menu2InputDelegate {
     var app as StandaloneApp;
@@ -117,10 +121,27 @@ class ChatConversationMenu extends WatchUi.Menu2 {
     }
     function populate() as Void {
         addItem(new WatchUi.MenuItem(WatchUi.loadResource(Rez.Strings.ChatSend), null, :send, null));
-        addItem(new WatchUi.MenuItem("Rgr", null, :rgr, null));
-        addItem(new WatchUi.MenuItem("Neg", null, :neg, null));
-        addItem(new WatchUi.MenuItem("ObjS", null, :objs, null));
-        addItem(new WatchUi.MenuItem("nPos", null, :npos, null));
+        var entries = [
+            {"label" => "Rgr", "id" => :rgr},
+            {"label" => "Neg", "id" => :neg},
+            {"label" => "ObjS", "id" => :objs},
+            {"label" => "nPos", "id" => :npos}
+        ];
+        var quickReplies = app.getCustomChatQuickReplies();
+        for (var quickReply = 0; quickReply < quickReplies.size(); quickReply++) {
+            entries.add({"label" => quickReplies[quickReply], "id" => quickReplies[quickReply]});
+        }
+        sortMenuEntriesByLabel(entries);
+        for (var index = 0; index < entries.size(); index++) {
+            var entry = entries[index] as Dictionary;
+            var id = entry.get("id");
+            var label = chatQuickReplyMenuLabel(entry.get("label") as String);
+            addItem(new WatchUi.MenuItem(label, null, id, null));
+            if (id instanceof String) {
+                addSavedEntryDelete(self, label, {"deleteQuickReply" => id});
+            }
+        }
+        addItem(new WatchUi.MenuItem("+", null, :addCustomQuickReply, null));
         var messages = room.get("messages") as Array;
         for (var i = messages.size() - 1; i >= 0; i--) {
             var message = messages[i] as Dictionary;
@@ -143,8 +164,47 @@ class ChatConversationDelegate extends WatchUi.Menu2InputDelegate {
             WatchUi.pushView(new WatchUi.TextPicker(""), new ChatTextPickerDelegate(app, room), WatchUi.SLIDE_UP);
         } else if (id == :rgr || id == :neg || id == :objs || id == :npos) {
             app.sendConversationChat(room, id == :neg ? "Neg" : id == :objs ? "ObjS" : id == :npos ? "nPos" : "Rgr");
+        } else if (id == :addCustomQuickReply) {
+            WatchUi.showToast("Type Custom Message", null);
+            WatchUi.pushView(new WatchUi.TextPicker(""),
+                new ChatQuickReplyTextPickerDelegate(app, room), WatchUi.SLIDE_UP);
+        } else if (id instanceof Dictionary) {
+            var label = (id as Dictionary).get("deleteQuickReply");
+            if (label instanceof String && app.removeCustomChatQuickReply(label as String)) {
+                WatchUi.switchToView(new ChatConversationMenu(app, room),
+                    new ChatConversationDelegate(app, room), WatchUi.SLIDE_IMMEDIATE);
+            }
+        } else if (id instanceof String) {
+            app.sendConversationChat(room, id as String);
         }
     }
+}
+
+(:extendedCode)
+class ChatQuickReplyTextPickerDelegate extends WatchUi.TextPickerDelegate {
+    var app as StandaloneApp;
+    var room as Dictionary;
+
+    function initialize(application as StandaloneApp, conversation as Dictionary) {
+        TextPickerDelegate.initialize(); app = application; room = conversation;
+    }
+
+    function onTextEntered(value as String, changed as Boolean) as Boolean {
+        if (!changed) {
+            WatchUi.popView(WatchUi.SLIDE_DOWN);
+            return true;
+        }
+        var error = app.addCustomChatQuickReply(value);
+        if (error != null) {
+            WatchUi.showToast(error as String, null);
+            return false;
+        }
+        WatchUi.switchToView(new ChatConversationMenu(app, room),
+            new ChatConversationDelegate(app, room), WatchUi.SLIDE_DOWN);
+        return true;
+    }
+
+    function onCancel() as Boolean { return true; }
 }
 
 (:extendedCode)

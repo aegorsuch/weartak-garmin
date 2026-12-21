@@ -21,7 +21,7 @@ function sharedMenuConstruction(logger) as Boolean {
     Test.assertEqual(app.text(Rez.Strings.TextBloodhound),
         Toybox.WatchUi.loadResource(Rez.Strings.TextBloodhound));
     var settings = buildSettingsMenu(app);
-    var ids = [:devicePreferences, :networkPreferences, :alertingPreferences, :toolPreferences,
+    var ids = [:devicePreferences, :displayPreferences, :networkPreferences, :alertingPreferences, :toolPreferences,
         :adminPreferences, :developerPreferences, :appVersion];
     for (var index = 0; index < ids.size(); index++) {
         Test.assertEqual(settings.getItem(index).getId(), ids[index]);
@@ -35,16 +35,45 @@ function manualAlertCategories(logger) as Boolean {
     var app = Application.getApp() as StandaloneApp;
     app.getTakClient().alerting = false;
     var menu = buildSosMenu(app);
-    var ids = [:alert911, :gateRunner, :geofenceBreached, :gunshot, :gunshotInjury,
-        :inContact, :injury, :ringTheBell, :uas, :vehicle, :cancel];
+    var ids = [:alert911, :gateRunner, :geofenceBreached, :gunshot,
+        :inContact, :injury, :ringTheBell, :uas, :vehicle, :visualCbrnExposure];
     for (var index = 0; index < ids.size(); index++) {
-        Test.assertEqual(menu.getItem(index).getId(), ids[index]);
+        var itemIndex = menu.findItemById(ids[index]);
+        Test.assert(itemIndex >= 0);
+        Test.assert(menu.getItem(itemIndex).getSubLabel() == null);
     }
+    Test.assert(menu.findItemById(:gunshotInjury) < 0);
+    Test.assert(!isBuiltInManualAlert("Gunshot Injury"));
+    Test.assert(isBuiltInManualAlert("Gunshot"));
+    Test.assert(isBuiltInManualAlert("Injury"));
+    var previousLabel = "";
+    for (var index = 0; menu.getItem(index) != null; index++) {
+        var item = menu.getItem(index);
+        if (item.getId() instanceof Dictionary || item.getId() == :addCustomAlert) { continue; }
+        var label = (item.getLabel() as String).toLower();
+        Test.assert(previousLabel.compareTo(label) <= 0);
+        previousLabel = label;
+    }
+    var menuIndex = 0;
+    while (menu.getItem(menuIndex) != null) { menuIndex++; }
+    Test.assertEqual(menu.getItem(menuIndex - 1).getId(), :addCustomAlert);
     var delegate = new SosMenuDelegate(app, false);
     Test.assertEqual(delegate.alertTypeFor(:alert911), "911 Alert");
     Test.assertEqual(delegate.alertTypeFor(:geofenceBreached), "Geofence Breached");
     Test.assertEqual(delegate.alertTypeFor(:inContact), "In Contact");
     Test.assertEqual(delegate.alertTypeFor(:ringTheBell), "Ring The Bell");
+    Test.assertEqual(delegate.alertTypeFor(:visualCbrnExposure), "Visual CBRN Exposure");
+    Test.assertEqual(menu.getItem(menu.findItemById(:visualCbrnExposure)).getLabel(), "Visual CBRN Exposure");
+    Test.assertEqual(manualAlertCotType("911 Alert", :ALERT), "b-a-o-tbl");
+    Test.assertEqual(manualAlertCotType("Ring The Bell", :ALERT), "b-a-o-pan");
+    Test.assertEqual(manualAlertCotType("Geofence Breached", :ALERT), "b-a-g");
+    Test.assertEqual(manualAlertCotType("In Contact", :ALERT), "b-a-o-opn");
+    Test.assertEqual(manualAlertCotType("Gunshot", :ALERT), "b-a-o");
+    Test.assertEqual(manualAlertCotType("Injury", :ALERT), "b-a-o");
+    Test.assertEqual(manualAlertCotType("Visual CBRN Exposure", :ALERT), "b-a-o");
+    Test.assertEqual(manualAlertCotType("Visual CBRN Exposure", :CANCEL), "b-a-o-can");
+    Test.assertEqual(manualAlertCotType("Custom Test", :ALERT), "b-a-o");
+    Test.assertEqual(manualAlertCotType("911 Alert", :CANCEL), "b-a-o-can");
     Test.assertEqual(app.alertTypeLabel("911 Alert"), app.text(Rez.Strings.TextAlert911));
     Test.assertEqual(app.alertTypeLabel("Geofence Breached"), app.text(Rez.Strings.TextGeofenceBreached));
     Test.assertEqual(app.alertTypeLabel("In Contact"), app.text(Rez.Strings.TextInContact));
@@ -128,7 +157,9 @@ class TestMapSelectionView extends StandaloneMapView {
         hiddenMapTeams = [];
         hiddenMapRoles = [];
         drawnPointIds = [];
+        pendingSelfPoints = [];
         currentPosition = null;
+        routePositionUsable = true;
         screenWidth = 200;
         screenHeight = 200;
         mapTopLeft = new Position.Location({:latitude => 1.0, :longitude => -1.0, :format => :degrees});
@@ -179,18 +210,19 @@ function overlappingMapSelection(logger) as Boolean {
     map.showMapItemsAtScreen(100, 100);
     Test.assert(map.openedId == null);
     var menu = map.selectionMenu;
-    Test.assertEqual(menu.getItem(0).getLabel(), "Local marker");
-    Test.assertEqual(menu.getItem(0).getSubLabel(), map.getPointTypeLabel("local"));
-    Test.assertEqual(menu.getItem(1).getLabel(), "Alpha");
-    Test.assertEqual(menu.getItem(1).getId(), "cot-near");
-    Test.assertEqual(menu.getItem(2).getId(), "cot-edge");
+    Test.assertEqual(menu.getItem(0).getLabel(), "Alpha");
+    Test.assertEqual(menu.getItem(0).getId(), "cot-near");
+    Test.assertEqual(menu.getItem(1).getLabel(), "Bravo");
+    Test.assertEqual(menu.getItem(1).getId(), "cot-edge");
+    Test.assertEqual(menu.getItem(2).getLabel(), "Local marker");
+    Test.assertEqual(menu.getItem(2).getSubLabel(), map.getPointTypeLabel("local"));
     Test.assertEqual(menu.getItem(3).getId(), :self);
     Test.assertEqual(menu.getItem(4).getId(), :cancel);
     Test.assert(menu.getItem(5) == null);
     var delegate = new MapSelectionMenuDelegate(map);
-    delegate.onSelect(menu.getItem(1));
-    Test.assertEqual(map.openedId, "cot-near");
     delegate.onSelect(menu.getItem(0));
+    Test.assertEqual(map.openedId, "cot-near");
+    delegate.onSelect(menu.getItem(2));
     Test.assertEqual(map.openedId, "local");
     delegate.onSelect(menu.getItem(3));
     Test.assertEqual(map.openedId, :self);
@@ -208,6 +240,8 @@ function overlappingMapSelection(logger) as Boolean {
     map.mapTopLeft = new Position.Location({:latitude => 1.0, :longitude => -1.0, :format => :degrees});
     var offscreen = new Position.Location({:latitude => 0.0, :longitude => 1.01, :format => :degrees});
     Test.assert(!map.isLocationAtScreen(offscreen, 199, 100));
+    var callsign = map.application.getCallsign();
+    Test.assertEqual(map.selfMarkerLabel(), callsign.length() == 0 ? "You" : callsign + " (you)");
     return true;
 }
 
@@ -322,7 +356,12 @@ class TestPointRelay extends TakClient {
 
     function initialize() {
         TakClient.initialize();
+        relayEnabled = true;
     }
+
+    function startRelayRuntime() as Void {}
+    function stopRelayRuntime() as Void { relayRuntimeRunning = false; }
+    function deliverEnvelope(envelope as Dictionary, listener as Toybox.Communications.ConnectionListener) as Void {}
 
     function queuePointReply(recipientUid as String, pointUid as String, text as String) as Boolean {
         lastReply = text;
@@ -423,8 +462,7 @@ function offlineLocationPendingPoint(logger) as Boolean {
     Test.assertEqual(relay.pointReplies.replies[0].get("messageId"), messageId);
     map.deletePoint(id);
     Test.assert(!map.pointLocations.hasKey(id));
-    Test.assertEqual(relay.pointReplies.replies.size(), 1);
-    Test.assertEqual(relay.pointReplies.replies[0].get("msgType"), "marker_delete");
+    Test.assertEqual(relay.pointReplies.replies.size(), 0);
     relay.pointReplies.replies = [];
     relay.savePointReplies();
     map.takClient = original;
@@ -1047,7 +1085,8 @@ function phoneManagedSettingsLock(logger) as Boolean {
     var delegate = new DevicePreferencesDelegate(app, menu);
     delegate.onSelect(menu.getItem(0));
     delegate.onSelect(menu.getItem(5));
-    Test.assertEqual(buildSettingsMenu(app).getItem(1).getSubLabel(), "Locked");
+    var settingsMenu = buildSettingsMenu(app);
+    Test.assertEqual(settingsMenu.getItem(settingsMenu.findItemById(:networkPreferences)).getSubLabel(), "Locked");
 
     // Losing the relay returns the settings to the watch.
     Test.assert(app.applyPhoneSettings(null) == null);

@@ -36,6 +36,7 @@ class UserSelfStatus {
             }
         }
         if (restoreFailed) { System.println("TAK self status: stored status is invalid; refusing to overwrite"); }
+        else { client.selfStatus.setLace(laceEnabled ? lace : null); }
     }
 
     function copy(value as Dictionary) as Dictionary {
@@ -141,7 +142,7 @@ class UserSelfStatus {
         lace = nextLace;
         ppeEnabled = nextPpeEnabled;
         laceEnabled = nextLaceEnabled;
-        client.sendSelfStatus();
+        client.selfStatus.setLace(nextLaceEnabled ? nextLace : null);
         return true;
     }
 

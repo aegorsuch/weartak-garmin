@@ -5,7 +5,7 @@ stages:
 
 variables:
   # Members-only Generic Package; verified against the uploaded archive.
-  GARMIN_DEVICE_PACKAGE_SHA256: "4677eb4603cb0d19a475b87da63c45257e3de4cf380ee67d2c0c4c302693dcfb"
+  GARMIN_DEVICE_PACKAGE_SHA256: "1177233df3793265fa2b8a4143d6c902b060409339a4d577cedf819b3cafcacc"
 
 .garmin_linux:
   # Same untagged shared pool as WearOS; its launcher image uses retired Debian 11.
@@ -52,6 +52,7 @@ main_release:
     expire_in: 30 days
     paths:
       - bin/ci/WearTAK-Garmin-*.iq
+      - bin/ci/WearTAK-Garmin-*.prg
       - bin/ci/SHA256SUMS.txt
       - bin/ci/release-build.json
       - bin/ci/build.log
@@ -65,6 +66,7 @@ official_release:
     expire_in: never
     paths:
       - bin/ci/WearTAK-Garmin-*.iq
+      - bin/ci/WearTAK-Garmin-*.prg
       - bin/ci/SHA256SUMS.txt
       - bin/ci/release-build.json
       - bin/ci/build.log

@@ -9,10 +9,10 @@ class RouteFixtures {
     static function payload(server as String, uid as String, count as Number) as Dictionary {
         var points = [];
         for (var i = 0; i < count; i++) {
-            points.add({"lat" => 0.0, "lon" => i * 0.1, "name" => i == 0 ? "Start" : null});
+            points.add({"lat" => 0.0, "lon" => i * 0.1, "name" => i == 0 ? "Start" : null, "type" => "b-m-p-w"});
         }
         return {"routeVersion" => 1, "serverId" => server, "uid" => uid,
-            "name" => "Test route", "missionName" => "Mission", "senderUid" => "sender",
+            "name" => "Test route", "missionName" => "Mission", "senderUid" => "sender", "method" => "Driving",
             "points" => points};
     }
 }
@@ -79,7 +79,8 @@ function routeMalformedIngress(logger) as Boolean {
         {"routeVersion" => 2}, {"serverId" => ""}, {"uid" => " bad"}, {"name" => "\n"},
         {"points" => []}, {"points" => [{"lat" => true, "lon" => 0}, {"lat" => 0, "lon" => 0}]},
         {"points" => [{"lat" => 0, "lon" => 181}, {"lat" => 0, "lon" => 0}]},
-        {"senderUid" => 1}, {"missionName" => false}
+        {"senderUid" => 1}, {"missionName" => false}, {"method" => 4},
+        {"points" => [{"lat" => 0, "lon" => 0, "type" => 1}, {"lat" => 0, "lon" => 1}]}
     ];
     for (var i = 0; i < cases.size(); i++) {
         var payload = RouteFixtures.payload("server", "route", 2);
@@ -97,6 +98,24 @@ function routeMalformedIngress(logger) as Boolean {
     return true;
 }
 
+(:test)
+function routeRetainsMethodAndRawControlPointMetadata(logger) as Boolean {
+    var payload = RouteFixtures.payload("s", "r", 3);
+    payload.put("method", "Watercraft");
+    var points = payload.get("points") as Array;
+    (points[0] as Dictionary).remove("type");
+    points[1].put("type", "b-m-p-c");
+    var store = new RouteStore();
+    Test.assert(store.receive("route", payload));
+    var route = store.routes[0];
+    var saved = route.get("points") as Array;
+    Test.assertEqual(route.get("method"), "Watercraft");
+    Test.assert(saved[0].get("type") == null);
+    Test.assertEqual(saved[1].get("type"), "b-m-p-c");
+    Test.assertEqual(saved[2].get("type"), "b-m-p-w");
+    Test.assertEqual(saved.size(), 3);
+    return true;
+}
 (:test)
 function routePointSelectionAndBloodhound(logger) as Boolean {
     var map = new TestMapSelectionView();
@@ -548,9 +567,10 @@ function routeLineSelectionVerticesAndDateline(logger) as Boolean {
     Test.assertEqual(map.routesAtScreen(175, 100).size(), 1);
     map.showMapItemsAtScreen(175, 100);
     var menu = map.selectionMenu;
-    Test.assertEqual(menu.getItem(0).getLabel(), "Test route #2");
-    Test.assertEqual(menu.getItem(1).getLabel(), "Test route #3");
-    Test.assertEqual(menu.getItem(2).getId(), map.routeStore.routeId(map.routeStore.find("s", "r")));
+    var route = map.routeStore.find("s", "r");
+    Test.assertEqual(menu.getItem(0).getId(), map.routeStore.routeId(route));
+    Test.assertEqual(menu.getItem(1).getId(), map.routeStore.pointId(route, 1));
+    Test.assertEqual(menu.getItem(2).getId(), map.routeStore.pointId(route, 2));
     Test.assertEqual(menu.getItem(3).getId(), :cancel);
     Test.assert(routeSegmentAtScreen([100.0, 100.0, 100.0, 100.0], 100, 114));
     Test.assert(!routeSegmentAtScreen([100.0, 100.0, 100.0, 100.0], 100, 115));
@@ -559,6 +579,21 @@ function routeLineSelectionVerticesAndDateline(logger) as Boolean {
     points[2].put("lon", 2.0);
     map.receiveRoute("route", payload);
     Test.assertEqual(map.routesAtScreen(100, 100).size(), 0);
+    return true;
+}
+
+(:test)
+function closeZoomKeepsMapGeometryNonzero(logger) as Boolean {
+    var map = new TestMapSelectionView();
+    for (var i = 0; i < 24; i++) { map.zoom(0.5); }
+    var topLeft = map.mapTopLeft.toDegrees();
+    var bottomRight = map.mapBottomRight.toDegrees();
+    Test.assert(topLeft[0] - bottomRight[0] > 0.00005);
+    Test.assert(bottomRight[1] - topLeft[1] > 0.00005);
+    Test.assert(map.routeScreenPoint({"lat" => 0.0, "lon" => 0.0}) != null);
+    map.zoom(2.0);
+    var widened = map.mapTopLeft.toDegrees();
+    Test.assert(widened[0] - map.mapBottomRight.toDegrees()[0] > 0.0001);
     return true;
 }
 

@@ -1,10 +1,27 @@
 import Toybox.Lang;
 
+function isIncomingCamera(cotType as String, metadata as Dictionary) as Boolean {
+    return cotType.equals("b-i-v") || metadata.get("__video") instanceof Dictionary;
+}
+
 function isIncomingUser(cotType as String, metadata as Dictionary) as Boolean {
     return !isIncomingAlert(cotType, metadata)
+        && incomingCotSymbol(cotType).length() == 0
         && (metadata.get("isUser") == true ? metadata.get("isPoint") != true : !isIncomingMapPoint(cotType, metadata))
         && cotType.find("a-") == 0
         && (metadata.get("isUser") == true || cotType.find("-G-U-C") != null);
+}
+
+function incomingCotSymbol(cotType as String) as String {
+    if (cotType.equals("b-m-p-s-p-i")) { return "spi"; }
+    if (cotType.find("a-") != 0 || cotType.length() < 5 || !cotType.substring(3, 4).equals("-")) { return ""; }
+    var family = cotType.substring(4, cotType.length());
+    if (family.equals("A-C-F") || family.find("A-C-F-") == 0) { return "fixed"; }
+    if (family.equals("A-C-H") || family.find("A-C-H-") == 0) { return "rotary"; }
+    if (family.equals("A-M") || family.find("A-M-") == 0) { return "uav"; }
+    if (family.equals("S") || family.find("S-") == 0) { return "sea"; }
+    if (family.equals("G-U-C-I-I") || family.find("G-U-C-I-I-") == 0) { return "vehicle"; }
+    return "";
 }
 
 function isIncomingCoordinateValue(value) as Boolean {
@@ -78,6 +95,7 @@ function isIncomingAlertCleared(cotType as String, metadata as Dictionary) as Bo
 function isIncomingMapPoint(cotType as String, metadata as Dictionary) as Boolean {
     var explicitPoint = metadata.get("isPoint");
     if (explicitPoint instanceof Boolean) { return explicitPoint; }
+    if (cotType.equals("b-m-p-s-m")) { return true; }
     var takv = metadata.get("takv");
     if (takv instanceof Dictionary) {
         var device = takv.get("device");
@@ -86,6 +104,28 @@ function isIncomingMapPoint(cotType as String, metadata as Dictionary) as Boolea
     if (cotType.find("a-") != 0 || cotType.find("-G-U-C") != null) { return false; }
     var how = metadata.get("how");
     return how instanceof String && how.find("h-") == 0;
+}
+
+function incomingAffiliationColor(cotType as String) as Number {
+    var code = cotType.length() >= 4 && cotType.find("a-") == 0 ? cotType.substring(2, 3) : "u";
+    if (code.equals("f") || code.equals("a")) { return Toybox.Graphics.COLOR_BLUE; }
+    if (code.equals("h") || code.equals("s") || code.equals("j") || code.equals("k")) { return Toybox.Graphics.COLOR_RED; }
+    if (code.equals("n")) { return Toybox.Graphics.COLOR_GREEN; }
+    return Toybox.Graphics.COLOR_YELLOW;
+}
+
+function incomingCircleRadius(metadata as Dictionary) as Float? {
+    var radius = incomingCoordinateFloat(metadata.get("radius"));
+    var shape = metadata.get("shape");
+    var ellipse = shape instanceof Dictionary ? shape.get("ellipse") : null;
+    if (ellipse instanceof Dictionary) {
+        var major = incomingCoordinateFloat(ellipse.get("major"));
+        var minor = incomingCoordinateFloat(ellipse.get("minor"));
+        if (major != null && minor != null && major == minor) {
+            radius = major;
+        }
+    }
+    return radius != null && radius > 0 && radius <= 100000 ? radius : null;
 }
 
 function incomingPointSender(metadata as Dictionary) as String {

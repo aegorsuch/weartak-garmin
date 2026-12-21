@@ -13,8 +13,10 @@ import Toybox.WatchUi;
 class StandaloneApp extends Application.AppBase {
     var incomingPointMenuItem as WatchUi.MenuItem? = null;
     var incomingPointsMenu as IncomingPointsMenu? = null;
+    var visibleMainMenu as MainMenu? = null;
 
     function refreshIncomingPointCount() as Void {
+        if (visibleMainMenu != null) { visibleMainMenu.refresh(); }
         if (incomingPointMenuItem != null) {
             var count = getMapView().pendingIncomingPoints.size();
             incomingPointMenuItem.setSubLabel(count > 0 ? count.toString() + " " + WatchUi.loadResource(Rez.Strings.IncomingPointNew) : null);
@@ -23,7 +25,7 @@ class StandaloneApp extends Application.AppBase {
         WatchUi.requestUpdate();
     }
 
-    const APP_VERSION = "5.8.3-9f1ec78";
+    const APP_VERSION = "5.9.0";
 
     private var view;
     private var takClient;
@@ -31,12 +33,22 @@ class StandaloneApp extends Application.AppBase {
     var selfStatus as UserSelfStatus;
     private var versionTapCount as Number = 0;
     private var devModeEnabled as Boolean = false;
-    private var verboseLoggingEnabled as Boolean = false;
     private var networkPreferencesLocked as Boolean = false;
     private var phoneManagedSettings as Boolean = false;
+    private var distanceUnitPreference as String = "Metric";
+    private var companionDistanceUnitPreference as String? = null;
+    private var customManualAlerts as Array<String> = [];
+    private var customChatQuickReplies as Array<String> = [];
     var chats as ChatConversations = new ChatConversations();
     var chatRoomsMenu as ChatRoomsMenu? = null;
     var chatConversationMenu as ChatConversationMenu? = null;
+    var mainMenuReturn as MainMenuReturn? = null;
+
+    function returnToMainMenu() as Void {
+        if (mainMenuReturn == null) { mainMenuReturn = new MainMenuReturn(); }
+        mainMenuReturn.start();
+    }
+
     private var sensorInfo;
     private var exertionPercent as Number = 0;
     private var lastStepCount as Number? = null;
@@ -44,7 +56,7 @@ class StandaloneApp extends Application.AppBase {
     private var lastStepTime as Number? = null;
     private var lastGpsMovementTime as Number? = null;
     private var lastGpsFixTime as Number? = null;
-    private var lastGpsSpeed as Number? = null;
+    private var reportingSpeed as DynamicReporting = new DynamicReporting();
     private var lastHeartRateSampleTime as Number? = null;
     private var lastPliSentTime as Number? = null;
     private var lastActionPliSentTime as Number? = null;
@@ -98,6 +110,7 @@ class StandaloneApp extends Application.AppBase {
     private var sex as String = "Not Set";
     private var callsign as String = "";
     private var dashboardMetric as String = "Exertion";
+    private var moppLevel as Number? = null;
     private var myTeamColor as String = "Blue";
     private var myRoleCategory as String = "MIL";
     private var myRole as String = "Team Member";
@@ -122,9 +135,9 @@ class StandaloneApp extends Application.AppBase {
 
     function initialize() {
         Application.AppBase.initialize();
+        Diagnostics.journal.restore(Time.now().value());
         takClient = new TakClient();
         selfStatus = new UserSelfStatus(takClient);
-        takClient.selfStatusCallback = selfStatus.method(:snapshot);
         sitxClient = new SitxClient();
         takClient.incomingCotCallback = method(:onIncomingCot);
         takClient.incomingRouteCallback = method(:onIncomingRoute);
@@ -133,13 +146,14 @@ class StandaloneApp extends Application.AppBase {
         takClient.incomingChatCallback = method(:onIncomingChat);
         takClient.phoneSettingsCallback = method(:applyPhoneSettings);
         takClient.watchSettingsCallback = method(:buildWatchSettings);
+        takClient.unitPreferencesCallback = method(:setCompanionDistanceUnitPreference);
         takClient.userProfileCallback = method(:buildUserProfile);
+        takClient.relayReadyCallback = method(:onRelayReady);
         var storedLocationServices = Application.Storage.getValue("locationServices");
         if (storedLocationServices != null) {
             locationServices = storedLocationServices as Boolean;
         }
         loadAlertSettings();
-        takClient.setVerboseLogging(verboseLoggingEnabled);
         applyLocationServices();
         applyPhysiologicalMonitoring();
         Sensor.enableSensorEvents(method(:onSensor));
@@ -147,6 +161,47 @@ class StandaloneApp extends Application.AppBase {
 
     function getAppVersion() as String {
         return APP_VERSION;
+    }
+
+    function getMoppLevel() as Number? { return moppLevel; }
+
+    function loadMoppLevel() as Void {
+        var stored = Application.Storage.getValue("moppLevel");
+        var savedAt = null;
+        if (stored instanceof Dictionary) {
+            savedAt = stored.get("savedAt");
+            stored = stored.get("level");
+        }
+        moppLevel = stored instanceof Number && stored >= 0 && stored <= 4 ? stored : null;
+        var validSavedState = (stored == null || moppLevel != null)
+            && savedAt instanceof Number && savedAt >= 0 && savedAt <= Time.now().value();
+        takClient.selfStatus.setPpe(moppLevel, validSavedState
+            ? takClient.cotTimestamp(new Time.Moment(savedAt)) : null);
+    }
+
+    function setMoppLevel(level as Number?) as Boolean {
+        if (level != null && (level < 0 || level > 4)) {
+            System.println("Invalid manual MOPP level");
+            return false;
+        }
+        var savedAt = Time.now();
+        try {
+            Application.Storage.setValue("moppLevel", {"level" => level, "savedAt" => savedAt.value()});
+        } catch (error instanceof Lang.StorageFullException) {
+            Diagnostics.record(Diagnostics.STORAGE_ERROR);
+            System.println("MOPP storage full: " + error.getErrorMessage());
+            WatchUi.showToast(text(Rez.Strings.OfflineStorageFailed), null);
+            return false;
+        } catch (error instanceof Application.ObjectStoreAccessException) {
+            Diagnostics.record(Diagnostics.STORAGE_ERROR);
+            System.println("MOPP storage unavailable: " + error.getErrorMessage());
+            WatchUi.showToast(text(Rez.Strings.OfflineStorageFailed), null);
+            return false;
+        }
+        moppLevel = level;
+        takClient.selfStatus.setPpe(level, takClient.cotTimestamp(savedAt));
+        WatchUi.requestUpdate();
+        return true;
     }
 
     function getCallsign() as String {
@@ -158,9 +213,105 @@ class StandaloneApp extends Application.AppBase {
     }
 
     function setDashboardMetric(value as String) as Void {
-        if (!value.equals("Exertion") && !value.equals("Heart Rate")) { return; }
+        if (!isDashboardMetric(value)) { return; }
+        try {
+            Application.Storage.setValue("dashboardMetric", value);
+        } catch (error instanceof Lang.StorageFullException) {
+            Diagnostics.record(Diagnostics.STORAGE_ERROR);
+            System.println("TAK top metric storage full: " + error.getErrorMessage());
+            WatchUi.showToast(text(Rez.Strings.OfflineStorageFailed), null);
+            return;
+        } catch (error instanceof Application.ObjectStoreAccessException) {
+            Diagnostics.record(Diagnostics.STORAGE_ERROR);
+            System.println("TAK top metric storage unavailable: " + error.getErrorMessage());
+            WatchUi.showToast(text(Rez.Strings.OfflineStorageFailed), null);
+            return;
+        }
         dashboardMetric = value;
-        Application.Storage.setValue("dashboardMetric", dashboardMetric);
+        WatchUi.requestUpdate();
+    }
+
+    function isDashboardMetric(value) as Boolean {
+        return value instanceof String && (value.equals("Exertion") || value.equals("Heart Rate")
+            || value.equals("Lat/Long") || value.equals("MGRS") || value.equals("Skin Temp") || value.equals("Steps"));
+    }
+
+    function loadDashboardMetric() as Void {
+        var stored = Application.Storage.getValue("dashboardMetric");
+        dashboardMetric = isDashboardMetric(stored) ? stored as String : "Exertion";
+        if (stored != null && !isDashboardMetric(stored)) { setDashboardMetric("Exertion"); }
+    }
+
+    function dashboardMetricLabel(metric as String) as String {
+        if (metric.equals("Exertion")) { return text(Rez.Strings.TextExertion); }
+        if (metric.equals("Heart Rate")) { return text(Rez.Strings.TextHeartRate); }
+        if (metric.equals("Lat/Long")) { return text(Rez.Strings.TextLatLon); }
+        if (metric.equals("MGRS")) { return text(Rez.Strings.TextMgrs); }
+        if (metric.equals("Skin Temp")) { return text(Rez.Strings.TopMetricSkinTemp); }
+        return text(Rez.Strings.TopMetricSteps);
+    }
+
+    function getDashboardLocation() as Position.Location? {
+        var info = takClient.lastPosition;
+        return info == null ? null : dashboardLocationFromFix(info.position, info.accuracy,
+            lastGpsFixTime, Time.now().value(), locationServices);
+    }
+
+    function dashboardLocationFromFix(location as Position.Location?, quality as Number,
+            fixTime as Number?, now as Number, enabled as Boolean) as Position.Location? {
+        if (!enabled || location == null || quality < Position.QUALITY_USABLE || fixTime == null
+                || now < fixTime || now - fixTime > 60) { return null; }
+        var degrees = location.toDegrees();
+        if (!(degrees[0] >= -90 && degrees[0] <= 90 && degrees[1] >= -180 && degrees[1] <= 180)) { return null; }
+        return location;
+    }
+
+    function getDashboardSteps() as Number? {
+        var info = ActivityMonitor.getInfo();
+        return info == null ? null : info.steps;
+    }
+
+    function dashboardMetricLines() as Array<String> {
+        return dashboardMetricLinesFor(dashboardMetric);
+    }
+
+    function dashboardMetricLinesFor(metric as String) as Array<String> {
+        var unavailable = text(Rez.Strings.TextUnavailable);
+        if (metric.equals("Lat/Long") || metric.equals("MGRS")) {
+            var location = getDashboardLocation();
+            if (location == null) { return [text(Rez.Strings.TextWaitingForLocation)]; }
+            var coordinates = location.toDegrees();
+            if (!(coordinates[0] >= -90 && coordinates[0] <= 90
+                    && coordinates[1] >= -180 && coordinates[1] <= 180)) { return [unavailable]; }
+            if (metric.equals("Lat/Long")) {
+                var degrees = location.toDegrees();
+                return [degrees[0].format("%.5f") + ",", degrees[1].format("%.5f")];
+            }
+            var mgrs = getMapView().mgrsLabel(location);
+            var firstSpace = mgrs.find(" ");
+            var secondSpace = firstSpace == null ? null : mgrs.substring(firstSpace + 1, mgrs.length()).find(" ");
+            if (secondSpace == null) { return [unavailable]; }
+            var split = firstSpace + secondSpace + 1;
+            return [mgrs.substring(0, split), mgrs.substring(split + 1, mgrs.length())];
+        }
+        if (!isPhysiologicalMonitoringEnabled() && (metric.equals("Exertion")
+                || metric.equals("Heart Rate") || metric.equals("Skin Temp")
+                || metric.equals("Steps"))) {
+            return [text(Rez.Strings.LabelDisabled)];
+        }
+        if (metric.equals("Exertion")) {
+            return [isExertionAvailable() ? getExertionPercent().format("%.0f") + "%" : unavailable];
+        }
+        if (metric.equals("Heart Rate")) {
+            var heartRate = getHeartRate();
+            return [heartRate == null ? unavailable : heartRate.toString() + " BPM"];
+        }
+        if (metric.equals("Steps")) {
+            var steps = getDashboardSteps();
+            return [steps == null ? unavailable : steps.toString()];
+        }
+        // Sensor.Info.temperature is not a skin-temperature measurement.
+        return [unavailable];
     }
 
     function setCallsign(value as String) as Void {
@@ -170,6 +321,7 @@ class StandaloneApp extends Application.AppBase {
         }
         callsign = normalized;
         Application.Storage.setValue("callsign", callsign);
+        requestPositionForAction("identity");
         sendPliNow();
     }
 
@@ -190,6 +342,7 @@ class StandaloneApp extends Application.AppBase {
         }
         myTeamColor = value;
         Application.Storage.setValue("myTeamColor", myTeamColor);
+        requestPositionForAction("identity");
         sendPliNow();
     }
 
@@ -208,6 +361,7 @@ class StandaloneApp extends Application.AppBase {
         dynamicReportingEnabled = enabled;
         Application.Storage.setValue("dynamicReportingEnabled", enabled);
         lastPliSentTime = null;
+        sendPliIfDue();
     }
 
     function getReportingInterval(setting as Symbol) as Number {
@@ -237,6 +391,7 @@ class StandaloneApp extends Application.AppBase {
         }
         Application.Storage.setValue(key, seconds);
         lastPliSentTime = null;
+        sendPliIfDue();
     }
 
     function getSaveBatteryOnWifiMode() as String {
@@ -419,7 +574,8 @@ class StandaloneApp extends Application.AppBase {
         constantReportingInterval = nextInterval;
         phoneManagedSettings = nextManaged;
         if (intervalValue instanceof Number) { lastPliSentTime = null; }
-        if (identityChanged) { sendPliNow(); }
+        if (identityChanged) { requestPositionForAction("identity"); sendPliNow(); }
+        else if (intervalValue instanceof Number) { sendPliIfDue(); }
         return null;
     }
 
@@ -428,8 +584,10 @@ class StandaloneApp extends Application.AppBase {
             Application.Storage.setValue(key, value);
             return null;
         } catch (error instanceof Lang.StorageFullException) {
+            Diagnostics.record(Diagnostics.STORAGE_ERROR);
             return "storage full";
         } catch (error instanceof Application.ObjectStoreAccessException) {
+            Diagnostics.record(Diagnostics.STORAGE_ERROR);
             return "storage unavailable";
         }
     }
@@ -484,33 +642,29 @@ class StandaloneApp extends Application.AppBase {
         return batdokCotEnabled;
     }
 
+    function isSelfStatusPhysioEnabled() as Boolean {
+        return physiologicalMonitoringEnabled && batdokCotEnabled;
+    }
+
     function setBatdokCotEnabled(enabled as Boolean) as Void {
         batdokCotEnabled = enabled;
         Application.Storage.setValue("batdokCotEnabled", enabled);
+        takClient.selfStatus.clearPhysio();
         lastPliSentTime = null;
         sendPliIfDue();
     }
 
     function setPhysiologicalMonitoringEnabled(enabled as Boolean) as Void {
         physiologicalMonitoringEnabled = enabled;
+        Diagnostics.record(enabled ? Diagnostics.MONITORING_ON : Diagnostics.MONITORING_OFF);
         Application.Storage.setValue("physiologicalMonitoringEnabled", enabled);
         lastHeartRateSampleTime = null;
-        highRestingSince = null;
-        lowRestingSince = null;
-        exertionWarningSince = null;
-        exertionAlertSince = null;
-        highRestingWarningActive = false;
-        highRestingAlertActive = false;
-        lowRestingWarningActive = false;
-        lowRestingAlertActive = false;
-        exertionWarningActive = false;
-        exertionAlertActive = false;
-        takClient.clearAutomatedAlert("High resting heart rate");
-        takClient.clearAutomatedAlert("Low resting heart rate");
-        takClient.clearAutomatedAlert("High exertion");
+        takClient.selfStatus.clearPhysio();
+        resetPhysiologicalAlerts();
         applyPhysiologicalMonitoring();
         lastPliSentTime = null;
         sendPliIfDue();
+        WatchUi.requestUpdate();
     }
 
     function applyPhysiologicalMonitoring() as Void {
@@ -540,6 +694,7 @@ class StandaloneApp extends Application.AppBase {
         myRole = role;
         Application.Storage.setValue("myRoleCategory", myRoleCategory);
         Application.Storage.setValue("myRole", myRole);
+        requestPositionForAction("identity");
         sendPliNow();
     }
 
@@ -573,8 +728,21 @@ class StandaloneApp extends Application.AppBase {
         }
         versionTapCount = 0;
         lastVersionTapTime = null;
-        devModeEnabled = !devModeEnabled;
-        Application.Storage.setValue("devModeEnabled", devModeEnabled);
+        var enabled = !devModeEnabled;
+        try {
+            Application.Storage.setValue("devModeEnabled", enabled);
+        } catch (error instanceof Lang.StorageFullException) {
+            Diagnostics.record(Diagnostics.STORAGE_ERROR);
+            System.println("Developer mode preference storage full");
+            WatchUi.showToast(text(Rez.Strings.OfflineStorageFailed), null);
+            return false;
+        } catch (error instanceof Application.ObjectStoreAccessException) {
+            Diagnostics.record(Diagnostics.STORAGE_ERROR);
+            System.println("Developer mode preference storage unavailable");
+            WatchUi.showToast(text(Rez.Strings.OfflineStorageFailed), null);
+            return false;
+        }
+        devModeEnabled = enabled;
         return true;
     }
 
@@ -587,19 +755,14 @@ class StandaloneApp extends Application.AppBase {
         return devModeEnabled;
     }
 
-    function isVerboseLoggingEnabled() as Boolean {
-        return verboseLoggingEnabled;
-    }
-
-    function setVerboseLoggingEnabled(enabled as Boolean) as Void {
-        verboseLoggingEnabled = enabled;
-        Application.Storage.setValue("verboseLoggingEnabled", enabled);
-        takClient.setVerboseLogging(enabled);
-    }
-
     function setLocationServices(enabled as Boolean) as Void {
         locationServices = enabled;
-        if (!enabled) { locationRefreshPending = false; }
+        Diagnostics.record(enabled ? Diagnostics.LOCATION_ON : Diagnostics.LOCATION_OFF);
+        if (!enabled) {
+            locationRefreshPending = false;
+            reportingSpeed.clear();
+            reportingSpeed.stopPliTimer();
+        }
         Application.Storage.setValue("locationServices", enabled);
         applyLocationServices();
     }
@@ -618,7 +781,6 @@ class StandaloneApp extends Application.AppBase {
         else if (alertType.equals("Gate Runner")) { return text(Rez.Strings.TextGateRunner); }
         else if (alertType.equals("Geofence Breached")) { return text(Rez.Strings.TextGeofenceBreached); }
         else if (alertType.equals("Gunshot")) { return text(Rez.Strings.TextGunshot); }
-        else if (alertType.equals("Gunshot Injury")) { return text(Rez.Strings.TextGunshotInjury); }
         else if (alertType.equals("In Contact")) { return text(Rez.Strings.TextInContact); }
         else if (alertType.equals("Injury")) { return text(Rez.Strings.TextInjury); }
         else if (alertType.equals("Ring The Bell")) { return text(Rez.Strings.TextRingTheBell); }
@@ -627,10 +789,192 @@ class StandaloneApp extends Application.AppBase {
         return alertType;
     }
 
+    function getDistanceUnitPreference() as String {
+        return distanceUnitPreference;
+    }
+
+    function getEffectiveDistanceUnits() as String {
+        return companionDistanceUnitPreference == null
+            ? distanceUnitPreference : companionDistanceUnitPreference as String;
+    }
+
+    function distanceUnitsSummary() as String {
+        return getEffectiveDistanceUnits() + (companionDistanceUnitPreference == null ? "" : " (Phone)");
+    }
+
+    function setDistanceUnitPreference(units as String) as Boolean {
+        if (!units.equals("Metric") && !units.equals("Imperial")) { return false; }
+        try {
+            Application.Storage.setValue("distanceUnitPreference", units);
+        } catch (error instanceof Lang.StorageFullException) {
+            Diagnostics.record(Diagnostics.STORAGE_ERROR);
+            System.println("TAK display preference storage full: " + error.getErrorMessage());
+            WatchUi.showToast(text(Rez.Strings.OfflineStorageFailed), null);
+            return false;
+        } catch (error instanceof Application.ObjectStoreAccessException) {
+            Diagnostics.record(Diagnostics.STORAGE_ERROR);
+            System.println("TAK display preference storage unavailable: " + error.getErrorMessage());
+            WatchUi.showToast(text(Rez.Strings.OfflineStorageFailed), null);
+            return false;
+        }
+        distanceUnitPreference = units;
+        WatchUi.requestUpdate();
+        return true;
+    }
+
+    function setCompanionDistanceUnitPreference(units as String?) as Void {
+        if (units == null) {
+            companionDistanceUnitPreference = null;
+        } else if (units.equals("Metric") || units.equals("Imperial")) {
+            companionDistanceUnitPreference = units;
+        }
+        WatchUi.requestUpdate();
+    }
+
+    function formatDistance(meters, precision as Number) as String {
+        return formatDistanceInUnits(meters, getEffectiveDistanceUnits(), precision);
+    }
+
+    function getCustomManualAlerts() as Array<String> {
+        return customManualAlerts.slice(0, customManualAlerts.size());
+    }
+
+    function loadCustomManualAlerts() as Void {
+        var stored = Application.Storage.getValue("customManualAlerts");
+        var loaded = [];
+        if (stored instanceof Array) {
+            for (var index = 0; index < (stored as Array).size(); index++) {
+                var candidate = (stored as Array)[index];
+                if (!(candidate instanceof String)) { continue; }
+                loaded.add(candidate as String);
+            }
+        }
+        customManualAlerts = loaded;
+    }
+
+    function addCustomManualAlert(value as String) as String? {
+        var normalized = normalizeCustomManualAlert(value);
+        if (normalized == null) { return "Use 1-60 characters; no control characters"; }
+        if (isBuiltInManualAlert(normalized as String)) { return "Alert already saved"; }
+        for (var index = 0; index < customManualAlerts.size(); index++) {
+            var existing = normalizeCustomManualAlert(customManualAlerts[index]);
+            if (manualAlertLabelsEqual(existing == null ? customManualAlerts[index] : existing, normalized as String)) {
+                return "Alert already saved";
+            }
+        }
+        if (customManualAlerts.size() >= MANUAL_ALERT_MAX_SAVED) { return "20 saved alerts maximum; delete one first"; }
+        var updated = getCustomManualAlerts();
+        updated.add(normalized as String);
+        if (!saveCustomManualAlerts(updated)) { return text(Rez.Strings.OfflineStorageFailed); }
+        customManualAlerts = updated;
+        return null;
+    }
+
+    function getCustomChatQuickReplies() as Array<String> {
+        return customChatQuickReplies.slice(0, customChatQuickReplies.size());
+    }
+
+    function loadCustomChatQuickReplies() as Void {
+        var stored = Application.Storage.getValue("customChatQuickReplies");
+        var loaded = [];
+        if (stored instanceof Array) {
+            for (var index = 0; index < (stored as Array).size(); index++) {
+                var candidate = (stored as Array)[index];
+                if (!(candidate instanceof String)) { continue; }
+                var normalized = normalizeSingleLineValue(candidate as String, CHAT_QUICK_REPLY_MAX_LENGTH);
+                if (normalized == null || isBuiltInChatQuickReply(normalized as String)) { continue; }
+                var duplicate = false;
+                for (var existing = 0; existing < loaded.size(); existing++) {
+                    if (loaded[existing].toLower().equals((normalized as String).toLower())) {
+                        duplicate = true;
+                        break;
+                    }
+                }
+                if (!duplicate) { loaded.add(normalized as String); }
+            }
+        }
+        customChatQuickReplies = loaded;
+    }
+
+    function addCustomChatQuickReply(value as String) as String? {
+        var normalized = normalizeSingleLineValue(value, CHAT_QUICK_REPLY_MAX_LENGTH);
+        if (normalized == null) { return "Use 1-128 characters without line breaks"; }
+        if (isBuiltInChatQuickReply(normalized as String)) { return "Quick reply already saved"; }
+        for (var index = 0; index < customChatQuickReplies.size(); index++) {
+            if (customChatQuickReplies[index].toLower().equals((normalized as String).toLower())) {
+                return "Quick reply already saved";
+            }
+        }
+        var updated = getCustomChatQuickReplies();
+        updated.add(normalized as String);
+        if (!saveCustomChatQuickReplies(updated)) { return text(Rez.Strings.OfflineStorageFailed); }
+        customChatQuickReplies = updated;
+        return null;
+    }
+
+    function removeCustomChatQuickReply(value as String) as Boolean {
+        var updated = [];
+        var removed = false;
+        for (var index = 0; index < customChatQuickReplies.size(); index++) {
+            if (customChatQuickReplies[index].equals(value)) { removed = true; }
+            else { updated.add(customChatQuickReplies[index]); }
+        }
+        if (!removed || !saveCustomChatQuickReplies(updated)) { return false; }
+        customChatQuickReplies = updated;
+        return true;
+    }
+
+    function saveCustomChatQuickReplies(replies as Array) as Boolean {
+        try {
+            Application.Storage.setValue("customChatQuickReplies", replies);
+            return true;
+        } catch (error instanceof Lang.StorageFullException) {
+            Diagnostics.record(Diagnostics.STORAGE_ERROR);
+            System.println("TAK custom chat quick reply storage full: " + error.getErrorMessage());
+        } catch (error instanceof Application.ObjectStoreAccessException) {
+            Diagnostics.record(Diagnostics.STORAGE_ERROR);
+            System.println("TAK custom chat quick reply storage unavailable: " + error.getErrorMessage());
+        }
+        WatchUi.showToast(text(Rez.Strings.OfflineStorageFailed), null);
+        return false;
+    }
+
+    function removeCustomManualAlert(value as String) as Boolean {
+        var updated = [];
+        var removed = false;
+        for (var index = 0; index < customManualAlerts.size(); index++) {
+            if (customManualAlerts[index].equals(value)) { removed = true; }
+            else { updated.add(customManualAlerts[index]); }
+        }
+        if (!removed || !saveCustomManualAlerts(updated)) { return false; }
+        customManualAlerts = updated;
+        return true;
+    }
+
+    function saveCustomManualAlerts(alerts as Array<String>) as Boolean {
+        try {
+            Application.Storage.setValue("customManualAlerts", alerts);
+            return true;
+        } catch (error instanceof Lang.StorageFullException) {
+            Diagnostics.record(Diagnostics.STORAGE_ERROR);
+            System.println("TAK custom alert storage full: " + error.getErrorMessage());
+        } catch (error instanceof Application.ObjectStoreAccessException) {
+            Diagnostics.record(Diagnostics.STORAGE_ERROR);
+            System.println("TAK custom alert storage unavailable: " + error.getErrorMessage());
+        }
+        WatchUi.showToast(text(Rez.Strings.OfflineStorageFailed), null);
+        return false;
+    }
+
     function loadAlertSettings() as Void {
         callsign = storedString("callsign", callsign);
-        dashboardMetric = storedString("dashboardMetric", dashboardMetric);
-        if (!dashboardMetric.equals("Exertion") && !dashboardMetric.equals("Heart Rate")) { dashboardMetric = "Exertion"; }
+        var storedDistanceUnits = Application.Storage.getValue("distanceUnitPreference");
+        distanceUnitPreference = storedDistanceUnits instanceof String
+                && (storedDistanceUnits as String).equals("Imperial") ? "Imperial" : "Metric";
+        loadCustomManualAlerts();
+        loadCustomChatQuickReplies();
+        loadDashboardMetric();
+        loadMoppLevel();
         myTeamColor = storedString("myTeamColor", myTeamColor);
         if (!isSupportedTeamColor(myTeamColor)) {
             myTeamColor = "Blue";
@@ -693,7 +1037,6 @@ class StandaloneApp extends Application.AppBase {
         uniformPantsLength = storedNumber("uniformPantsLength", uniformPantsLength);
         loadoutWeight = storedNumber("loadoutWeight", loadoutWeight);
         devModeEnabled = storedBoolean("devModeEnabled", devModeEnabled);
-        verboseLoggingEnabled = storedBoolean("verboseLoggingEnabled", verboseLoggingEnabled);
         ensureValidAlertRange();
         ensureValidUserMetrics();
     }
@@ -808,6 +1151,24 @@ class StandaloneApp extends Application.AppBase {
     function setPhysiologicalAlertsEnabled(enabled as Boolean) as Void {
         physiologicalAlertsEnabled = enabled;
         Application.Storage.setValue("physiologicalAlertsEnabled", enabled);
+        if (!enabled) { resetPhysiologicalAlerts(); }
+        WatchUi.requestUpdate();
+    }
+
+    function resetPhysiologicalAlerts() as Void {
+        highRestingSince = null;
+        lowRestingSince = null;
+        exertionWarningSince = null;
+        exertionAlertSince = null;
+        highRestingWarningActive = false;
+        highRestingAlertActive = false;
+        lowRestingWarningActive = false;
+        lowRestingAlertActive = false;
+        exertionWarningActive = false;
+        exertionAlertActive = false;
+        takClient.clearAutomatedAlert("High resting heart rate");
+        takClient.clearAutomatedAlert("Low resting heart rate");
+        takClient.clearAutomatedAlert("High exertion");
     }
 
     function isBatteryAlertsEnabled() as Boolean {
@@ -1051,6 +1412,19 @@ class StandaloneApp extends Application.AppBase {
     }
 
     function onStart(params) {
+        Diagnostics.record(Diagnostics.START);
+        if (takClient != null) { takClient.resumeRelay(); }
+    }
+
+    function onStop(state) {
+        reportingSpeed.stopPliTimer();
+        if (takClient != null) {
+            takClient.relayGeneration++;
+            takClient.pointReplyAttempt++;
+            takClient.stopRelayRuntime();
+        }
+        Diagnostics.record(Diagnostics.STOP);
+        if (Diagnostics.journal.enabled) { Diagnostics.journal.persist(true, Time.now().value()); }
     }
 
     function onPosition(info as Toybox.Position.Info) as Void {
@@ -1058,13 +1432,17 @@ class StandaloneApp extends Application.AppBase {
             return;
         }
         takClient.updatePosition(info);
-        if (info.speed != null) {
-            lastGpsSpeed = info.speed;
-        }
+        var now = Time.now().value();
+        Diagnostics.record(info.position != null
+            && (info.accuracy == Position.QUALITY_GOOD || info.accuracy == Position.QUALITY_USABLE)
+            ? Diagnostics.FIX_USABLE : Diagnostics.FIX_UNUSABLE);
+        reportingSpeed.observe(self, info.speed, info.when == null ? null : info.when.value(),
+            info.accuracy, info.position != null, now, locationServices);
         if (info.position != null) {
-            lastGpsFixTime = Time.now().value();
+            lastGpsFixTime = now;
         }
-        if (info.position != null && info.speed != null) {
+        if (info.position != null && info.speed != null
+                && reportingSpeed.valid(info.speed, now, now, locationServices)) {
             if (info.speed > 0.8) {
                 lastGpsMovementTime = lastGpsFixTime;
             }
@@ -1083,10 +1461,15 @@ class StandaloneApp extends Application.AppBase {
         if (view != null) {
             view.updatePosition(info);
         }
+        WatchUi.requestUpdate();
     }
 
     function onSensor(info as Sensor.Info) as Void {
         sensorInfo = info;
+        Diagnostics.record(isSelfStatusPhysioEnabled() && info.heartRate != null
+            ? Diagnostics.SENSOR_PRESENT : Diagnostics.SENSOR_ABSENT);
+        Diagnostics.journal.samplePower();
+        takClient.selfStatus.sample(info.heartRate, isSelfStatusPhysioEnabled());
         var now = Time.now().value();
         sendPliIfDue();
         if (!physiologicalMonitoringEnabled) {
@@ -1129,10 +1512,25 @@ class StandaloneApp extends Application.AppBase {
     }
 
     function sendPliIfDue() as Void {
-        if (!takClient.isConnected()) { return; }
+        if (!takClient.isConnected()) {
+            Diagnostics.record(Diagnostics.REPORT_OFFLINE);
+            reportingSpeed.stopPliTimer();
+            return;
+        }
         var interval = getActiveReportingInterval();
         var now = Time.now().value();
-        if (lastPliSentTime != null && now - lastPliSentTime < interval) { return; }
+        if (lastPliSentTime != null && now - lastPliSentTime < interval) {
+            Diagnostics.record(Diagnostics.REPORT_WAIT);
+            reportingSpeed.schedulePliFallback(interval, now, lastPliSentTime,
+                locationServices, takClient.isConnected(), method(:sendPliIfDue));
+            return;
+        }
+        sendPliNow();
+    }
+
+    function onRelayReady() as Void {
+        if (!isLocationServicesEnabled() || !getTakClient().isConnected()) { return; }
+        requestPositionForAction("pli");
         sendPliNow();
     }
 
@@ -1142,31 +1540,43 @@ class StandaloneApp extends Application.AppBase {
         var interval = getActiveReportingInterval();
         var age = Gregorian.info(Time.now(), Time.FORMAT_SHORT).year - birthYear;
         if (age < 0) { age = 0; }
-        takClient.sendPli(interval, callsign, myRole, myTeamColor, getHeartRate(), age, batdokCotEnabled);
+        takClient.sendPli(interval, callsign, myRole, myTeamColor,
+            pliHeartRateFromSample(getHeartRate(), lastHeartRateSampleTime, now,
+                isSelfStatusPhysioEnabled()), age, batdokCotEnabled);
+        Diagnostics.record(Diagnostics.REPORT_SENT);
         lastPliSentTime = now;
         lastActionPliSentTime = now;
+        reportingSpeed.schedulePliFallback(interval, now, lastPliSentTime,
+            locationServices, takClient.isConnected(), method(:sendPliIfDue));
         return true;
     }
 
+    function pliHeartRateFromSample(value as Number?, sampledAt as Number?, now as Number,
+            enabled as Boolean) as Number? {
+        if (!enabled || value == null || value < 20 || value > 250 || sampledAt == null
+                || now < sampledAt || now - sampledAt > 60) { return null; }
+        return value;
+    }
+
     function refreshPliForUserAction() as Void {
+        requestPositionForAction("pli");
         var now = Time.now().value();
         if (!locationServices || !takClient.isConnected()) { return; }
         if (lastActionPliSentTime != null && now - lastActionPliSentTime < 10) { return; }
-        if (lastGpsFixTime != null && now - lastGpsFixTime <= 60) {
-            sendPliNow();
-        } else if (!locationRefreshPending) {
+        sendPliNow();
+    }
+
+    function requestPositionForAction(action as String) as Void {
+        if (!locationServices) { return; }
+        takClient.requestLocation(action);
+        if (!locationRefreshPending) {
             locationRefreshPending = true;
-            lastActionPliSentTime = now;
             Position.enableLocationEvents(Position.LOCATION_ONE_SHOT, method(:onPosition));
         }
     }
 
     function getActiveReportingInterval() as Number {
-        if (!dynamicReportingEnabled) { return constantReportingInterval; }
-        if (takClient.isAlerting()) { return whileAlertingReportingInterval; }
-        if (!isMoving()) { return stationaryReportingInterval; }
-        if (lastGpsSpeed != null && lastGpsSpeed > 5.5) { return vehicleReportingInterval; }
-        return onFootReportingInterval;
+        return reportingSpeed.currentInterval(self, Time.now().value(), locationServices);
     }
 
     function hasMotionInfo() as Boolean {

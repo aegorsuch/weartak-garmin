@@ -80,23 +80,36 @@ class StandaloneMapView extends PlatformMapView {
     var routesVisible as Boolean = true;
     var followingRouteId as String? = null;
     var followingRouteIndex as Number = 0;
+    var followingRoutePhoneOwned as Boolean = false;
+    var applyingPhoneRoute as Boolean = false;
+    var reachedRoutePoints as Array<Number> = [];
+    var routePositionUsable as Boolean = false;
     var routeFollowMenu as RouteFollowMenu? = null;
+    var pendingSelfPoints as Array<Dictionary> = [];
 
     (:extendedCode)
     function startRoute(id as String, nearest as Boolean) as Boolean {
+        if (application != null) { application.requestPositionForAction("navigation"); }
         var route = routeStore.route(id);
         if (route == null) { routeUnavailable(); return false; }
         var points = route.get("points") as Array;
-        var index = nearest ? RouteNavigation.nearest(points, currentPosition) : 0;
+        var index = nearest ? RouteNavigation.nearestObjective(points, currentPosition) : RouteNavigation.nextObjective(points, 0);
         if (index == null) {
             WatchUi.showToast(WatchUi.loadResource(Rez.Strings.RouteNeedsLocation), null);
             return false;
         }
         setBloodhoundPoint(null);
+        notifyBloodhoundChanged();
         followingRouteId = id;
         followingRouteIndex = index;
+        followingRoutePhoneOwned = takClient != null && takClient.routeNavigationSync.connected;
+        if (followingRoutePhoneOwned && !takClient.routeNavigationSync.startLocal(route, index)) {
+            setBloodhoundPoint(null);
+            return false;
+        }
         updateRouteFollow();
         refreshBloodhoundPicker();
+        if (application != null) { application.refreshIncomingPointCount(); }
         notifyBloodhoundChanged();
         WatchUi.requestUpdate();
         return true;
@@ -117,7 +130,10 @@ class StandaloneMapView extends PlatformMapView {
             return;
         }
         var points = route.get("points") as Array;
-        followingRouteIndex = RouteNavigation.advance(points, followingRouteIndex, currentPosition);
+        if (!followingRoutePhoneOwned) {
+            followingRouteIndex = RouteNavigation.advance(points, followingRouteIndex,
+                routePositionUsable ? currentPosition : null, route.get("method"), reachedRoutePoints);
+        }
         if (followingRouteIndex == points.size()) {
             stopRoute();
             WatchUi.showToast(WatchUi.loadResource(Rez.Strings.RouteComplete), null);
@@ -132,6 +148,37 @@ class StandaloneMapView extends PlatformMapView {
         pointLocations.put(id, routeStore.location(points[followingRouteIndex]));
     }
 
+    function applyPhoneRouteState(payload as Dictionary) as Boolean {
+        if (payload.get("action").equals("stop")) {
+            if (!followingRoutePhoneOwned) { return true; }
+            applyingPhoneRoute = true;
+            setBloodhoundPoint(null);
+            applyingPhoneRoute = false;
+            if (payload.get("completed") == true) {
+                WatchUi.showToast(WatchUi.loadResource(Rez.Strings.RouteComplete), null);
+            }
+            return true;
+        }
+        var route = routeStore.find(payload.get("serverId") as String, payload.get("routeUid") as String);
+        var index = payload.get("targetPointIndex");
+        if (!(index instanceof Number) || index < 0 || route == null || index >= (route.get("points") as Array).size()) { return false; }
+        var id = routeStore.routeId(route);
+        if (!followingRoutePhoneOwned || !id.equals(followingRouteId)) {
+            applyingPhoneRoute = true;
+            setBloodhoundPoint(null);
+            applyingPhoneRoute = false;
+        }
+        followingRouteId = id;
+        followingRouteIndex = index;
+        followingRoutePhoneOwned = true;
+        updateRouteFollow();
+        refreshBloodhoundPicker();
+        if (application != null) { application.refreshIncomingPointCount(); }
+        notifyBloodhoundChanged();
+        WatchUi.requestUpdate();
+        return true;
+    }
+
     function routeProgress() as String {
         var route = followingRouteId == null ? null : routeStore.route(followingRouteId);
         return route == null ? "" : Lang.format(WatchUi.loadResource(Rez.Strings.RouteProgress),
@@ -141,12 +188,15 @@ class StandaloneMapView extends PlatformMapView {
     function routeRemainingLabel() as String {
         if (currentPosition == null) { return WatchUi.loadResource(Rez.Strings.RouteNeedsLocation); }
         var route = followingRouteId == null ? null : routeStore.route(followingRouteId);
-        return route == null ? "" : Lang.format(WatchUi.loadResource(Rez.Strings.RouteRemaining),
-            [RouteNavigation.remaining(route.get("points") as Array, followingRouteIndex, currentPosition).toNumber()]);
+        return route == null ? "" : application.formatDistance(RouteNavigation.remaining(
+            route.get("points") as Array, followingRouteIndex, currentPosition), 1) + " remaining";
     }
 
     (:extendedCode)
     function receiveRoute(kind as String, payload as Dictionary) as Void {
+        var following = followingRouteId == null ? null : routeStore.route(followingRouteId);
+        var resetArrival = following != null && (kind.equals("routes_reset")
+            || (following.get("serverId").equals(payload.get("serverId")) && following.get("uid").equals(payload.get("uid"))));
         if (kind.equals("routes_error")) {
             var message = payload.get("error");
             if (payload.get("routeVersion") == 1 && routeStore.validText(message, 256, false)) {
@@ -179,6 +229,7 @@ class StandaloneMapView extends PlatformMapView {
             WatchUi.showToast(routeStore.error, null);
             return;
         }
+        if (resetArrival) { reachedRoutePoints = []; }
         refreshRouteBloodhound();
         if (application != null) { application.refreshIncomingPointCount(); }
         refreshBloodhoundPicker();
@@ -359,6 +410,22 @@ class StandaloneMapView extends PlatformMapView {
         if (storedButtons instanceof Boolean) { mapButtonsVisible = storedButtons as Boolean; }
         loadPoints();
         loadIncomingAlertPersistence();
+        var pending = Application.Storage.getValue("pendingSelfPoints");
+        if (pending instanceof Array) {
+            for (var i = 0; i < pending.size() && pendingSelfPoints.size() < 20; i++) {
+                var entry = pending[i];
+                if (entry instanceof Dictionary && entry.get("id") instanceof String
+                        && entry.get("type") instanceof String && entry.get("title") instanceof String
+                        && entry.get("droppedAt") instanceof String && entry.get("createdAt") instanceof Number) {
+                    pendingSelfPoints.add(entry);
+                } else { System.println("Invalid pending self marker ignored"); }
+            }
+        }
+        expirePendingSelfPoints();
+    }
+
+    function onShow() as Void {
+        if (application != null) { application.requestPositionForAction("map"); }
     }
 
     (:extendedCode)
@@ -445,6 +512,8 @@ class StandaloneMapView extends PlatformMapView {
                 "remark" => safeDetailString(details, "remark", ""),
                 "droppedAt" => safeDetailString(details, "droppedAt", "Unknown"),
                 "localTime" => safeDetailString(details, "localTime", "Unknown"),
+                "locationSource" => safeDetailString(details, "locationSource", ""),
+                "phoneRevision" => safeDetailString(details, "phoneRevision", ""),
                 "createdAt" => details.get("createdAt") == null ? 0 : details.get("createdAt") as Number
             });
         }
@@ -477,6 +546,8 @@ class StandaloneMapView extends PlatformMapView {
             markers.put(id, createPointMarker(location, type, title));
             pointLocations.put(id, location);
             pointDetails.put(id, {"type" => type, "title" => title, "remark" => entry.get("remark") as String, "droppedAt" => droppedAt == null ? "Unknown" : droppedAt.toString(), "localTime" => localTime == null ? "Unknown" : localTime.toString(), "createdAt" => createdAt == null ? 0 : createdAt as Number});
+            (pointDetails.get(id) as Dictionary).put("locationSource", safeDetailString(entry, "locationSource", ""));
+            (pointDetails.get(id) as Dictionary).put("phoneRevision", safeDetailString(entry, "phoneRevision", ""));
             pointOrder.add(id);
         }
         sortPointOrderNewestFirst();
@@ -489,8 +560,10 @@ class StandaloneMapView extends PlatformMapView {
 
     function updatePosition(info) {
         if (info == null || info.position == null) {
+            routePositionUsable = false;
             return;
         }
+        routePositionUsable = info.accuracy >= Position.QUALITY_USABLE;
         currentPosition = info.position;
         markersDirty = true;
         if (info.accuracy >= Position.QUALITY_USABLE) { resolvePendingPoints(info.position); }
@@ -510,6 +583,7 @@ class StandaloneMapView extends PlatformMapView {
         client.bloodhoundSync.startTrackingCallback = method(:startBloodhoundFromPhone);
         client.bloodhoundSync.stopTrackingCallback = method(:stopBloodhoundFromPhone);
         client.bloodhoundSync.updateTrackingCallback = method(:updateBloodhoundFromPhone);
+        client.routeNavigationSync.applyCallback = method(:applyPhoneRouteState);
     }
 
     function setApplication(app as StandaloneApp) as Void {
@@ -568,7 +642,7 @@ class StandaloneMapView extends PlatformMapView {
     (:extendedCode)
     function showSelfMenu() as Void {
         if (currentPosition != null) {
-            showCoordinateMenu(application.text(Rez.Strings.TextSelf), currentPosition);
+            showCoordinateMenu("Self-Location", currentPosition);
         }
     }
 
@@ -624,21 +698,29 @@ class StandaloneMapView extends PlatformMapView {
 
     (:extendedCode)
     function setBloodhoundPoint(pointId) as Void {
+        if (followingRoutePhoneOwned && !applyingPhoneRoute && takClient != null) {
+            takClient.routeNavigationSync.stopLocal();
+        }
         followingRouteId = null;
         followingRouteIndex = 0;
+        followingRoutePhoneOwned = false;
+        reachedRoutePoints = [];
         if (bloodhoundPointId instanceof String && bloodhoundPointId.find("route-point:") == 0
                 && !bloodhoundPointId.equals(pointId)) { pointLocations.remove(bloodhoundPointId); }
         bloodhoundPointId = pointId;
         if (pointId != null) {
+            if (application != null) { application.requestPositionForAction("navigation"); }
             var currentInfo = Position.getInfo();
             if (currentInfo != null && currentInfo.position != null) {
                 currentPosition = currentInfo.position;
+                routePositionUsable = currentInfo.accuracy >= Position.QUALITY_USABLE;
                 markersDirty = true;
             }
         }
         bloodhoundProximityNotified = false;
         evaluateBloodhoundProximity();
         refreshBloodhoundPicker();
+        if (application != null) { application.refreshIncomingPointCount(); }
         WatchUi.requestUpdate();
     }
 
@@ -646,6 +728,7 @@ class StandaloneMapView extends PlatformMapView {
     (:extendedCode)
     function notifyBloodhoundChanged() as Void {
         if (takClient != null) { takClient.bloodhoundSync.localTargetChanged(); }
+        if (application != null) { application.refreshIncomingPointCount(); }
     }
 
     function bloodhoundTarget() as Dictionary? {
@@ -752,10 +835,88 @@ class StandaloneMapView extends PlatformMapView {
             && (uid as String).equals(bloodhoundTargetUid(bloodhoundPointId as String));
     }
 
-    (:extendedCode)
+    function reconcileSelfMarker(uid as String, latitude, longitude, metadata as Dictionary) as Boolean {
+        var prefix = "garmin-marker-";
+        if (uid.find(prefix) != 0 || uid.length() <= prefix.length()) { return false; }
+        expirePendingSelfPoints();
+        var id = uid.substring(prefix.length(), uid.length());
+        var details = pointDetails.get(id);
+        var pending = null;
+        for (var i = 0; i < pendingSelfPoints.size(); i++) {
+            if ((pendingSelfPoints[i].get("id") as String).equals(id)) { pending = pendingSelfPoints[i]; break; }
+        }
+        if (pending == null && (!(details instanceof Dictionary)
+                || !safeDetailString(details, "locationSource", "").equals("phone"))) { return false; }
+        if (!isUsableIncomingLocation(latitude, longitude)) {
+            System.println("Phone self marker update rejected: unusable coordinates");
+            return true;
+        }
+        var revision = incomingPointRevision(metadata);
+        if (details instanceof Dictionary && revision.length() > 0
+                && compareIncomingRevision(revision, safeDetailString(details, "phoneRevision", "")) < 0) { return true; }
+        var location = new Position.Location({:latitude => latitude as Double, :longitude => longitude as Double, :format => :degrees});
+        if (!(details instanceof Dictionary) && pending instanceof Dictionary) {
+            storeResolvedPoint(id, location, typeFromString(pending.get("type") as String),
+                pending.get("title"), pending.get("droppedAt") as String, "phone", revision);
+        } else {
+            pointLocations.put(id, location);
+            markers.put(id, createPointMarker(location, details.get("type"), details.get("title")));
+            details.put("locationSource", "phone");
+            details.put("phoneRevision", revision);
+            savePoints();
+        }
+        if (pending instanceof Dictionary) {
+            pendingSelfPoints.remove(pending);
+            if (takClient != null && !takClient.saveOfflineValue("pendingSelfPoints", pendingSelfPoints)) {
+                pendingSelfPoints.add(pending);
+            }
+        }
+        markersDirty = true;
+        evaluateBloodhoundProximity();
+        refreshBloodhoundPicker();
+        WatchUi.requestUpdate();
+        return true;
+    }
+
     function updateIncomingCot(uid as String, latitude, longitude, cotType as String, callSign as String?, team as String?, role as String?, metadata as Dictionary) as Void {
         var markerId = "cot-" + uid;
         if (metadata == null) { metadata = {}; }
+        if (cotType.equals("t-x-d-d")) {
+            var link = metadata.get("link");
+            var relation = link instanceof Dictionary ? link.get("relation") : null;
+            var target = relation instanceof String && relation.equals("p-p") ? link.get("uid") : uid;
+            if (!(target instanceof String) || target.length() == 0) {
+                System.println("Incoming delete rejected: missing target UID");
+                return;
+            }
+            markerId = "cot-" + target;
+            var previous = incomingDetails.get(markerId);
+            var revision = incomingPointRevision(metadata);
+            if (revision.length() == 0) {
+                revision = currentCotTimestamp();
+                if (previous instanceof Dictionary
+                        && compareIncomingRevision(previous.get("revision") as String, revision) > 0) {
+                    revision = previous.get("revision") as String;
+                }
+            }
+            if (previous instanceof Dictionary
+                    && compareIncomingRevision(revision, previous.get("revision") as String) < 0) { return; }
+            var deleted = dismissedIncomingPoints.get(markerId);
+            if (deleted instanceof Dictionary && deleted.get("revision") instanceof String
+                    && compareIncomingRevision(revision, deleted.get("revision") as String) < 0) { return; }
+            if (dismissedIncomingPoints.size() >= MAP_RETAINED_LIMIT) {
+                dismissedIncomingPoints.remove(dismissedIncomingPoints.keys()[0]);
+            }
+            dismissedIncomingPoints.put(markerId, {
+                "revision" => revision, "removedAt" => Time.now().value(), "isAlert" => false
+            });
+            userSourceStates.remove(target);
+            alertSourceStates.remove(markerId);
+            removeIncomingPoint(markerId, false);
+            saveIncomingAlertPersistence();
+            return;
+        }
+        if (reconcileSelfMarker(uid, latitude, longitude, metadata)) { return; }
         if (isIncomingUser(cotType, metadata) && metadata.get("__userRebuild") != true) {
             updateIncomingUser(uid, latitude, longitude, cotType, callSign, team, role, metadata);
             return;
@@ -772,6 +933,11 @@ class StandaloneMapView extends PlatformMapView {
         var isAlert = false;
         var isPoint = isIncomingMapPoint(cotType, metadata);
         var revision = incomingPointRevision(metadata);
+        var staleDeadline = incomingPointStaleDeadline(metadata);
+        if (staleDeadline.length() > 0 && userDeadlineExpired(staleDeadline)) {
+            System.println("Incoming point rejected: expired location");
+            return;
+        }
         if (dismissedIncomingPoints.hasKey(markerId)) {
             var dismissed = dismissedIncomingPoints.get(markerId) as Dictionary;
             var dismissedRevision = dismissed.get("revision");
@@ -781,6 +947,8 @@ class StandaloneMapView extends PlatformMapView {
             saveIncomingAlertPersistence();
         }
         var previous = incomingDetails.get(markerId);
+        if (metadata.get("__userRebuild") != true && previous instanceof Dictionary && revision.length() > 0
+                && compareIncomingRevision(revision, previous.get("revision") as String) < 0) { return; }
         var notify = (isPoint || isAlert) && (previous == null
             || (isAlert && previous.get("isAlert") != true)
             || (revision.length() > 0 && !revision.equals(previous.get("revision"))));
@@ -804,7 +972,7 @@ class StandaloneMapView extends PlatformMapView {
                 removeIncomingPoint(incomingIds[0], false);
             }
         }
-        incomingLastSeen.put(markerId, Time.now().value());
+        incomingLastSeen.put(markerId, incomingEntityNow());
         incomingDetails.put(markerId, {
             "uid" => uid, "type" => cotType,
             "callSign" => callSign == null ? "" : trimMapText(callSign),
@@ -815,9 +983,17 @@ class StandaloneMapView extends PlatformMapView {
             "source" => incomingPointSource(metadata),
             "senderUID" => incomingPointSender(metadata),
             "revision" => revision,
+            "staleDeadline" => staleDeadline,
+            "generic" => !isIncomingUser(cotType, metadata) && ((cotType.find("a-") == 0
+                    && (!isPoint || (cotType.find("-G-T") != 3 && cotType.find("-G-E") != 3)))
+                || cotType.equals("b-m-p-s-m") || cotType.equals("b-m-p-s-p-i") || cotType.find("u-d-") == 0),
+            "circleRadius" => cotType.equals("u-d-c-c") ? incomingCircleRadius(metadata) : null,
             "stale" => false,
             "lastKnownLocation" => location
         });
+        if (isIncomingCamera(cotType, metadata)) {
+            incomingDetails.get(markerId).put("isCamera", true);
+        }
         if (location != null) {
             pointLocations.put(markerId, location);
         } else {
@@ -1269,7 +1445,7 @@ class StandaloneMapView extends PlatformMapView {
                 label = label + " · " + application.text(Rez.Strings.IncomingAlertNoLocation);
             }
             if (currentPosition == null || location == null) { return label; }
-            return label + " · " + distanceMeters(currentPosition, location).format("%.0f") + " m";
+            return label + " · " + application.formatDistance(distanceMeters(currentPosition, location), 0);
         }
         var affiliation = Rez.Strings.TextUnknownPoint;
         if (details instanceof Dictionary) {
@@ -1285,7 +1461,7 @@ class StandaloneMapView extends PlatformMapView {
         var label = application.text(affiliation);
         var location = pointLocations.get(id);
         if (currentPosition == null || location == null) { return label; }
-        return label + " · " + distanceMeters(currentPosition, location).format("%.0f") + " m";
+        return label + " · " + application.formatDistance(distanceMeters(currentPosition, location), 0);
     }
 
     (:extendedCode)
@@ -1333,6 +1509,11 @@ class StandaloneMapView extends PlatformMapView {
                 removeIncomingPoint(id, true);
             }
         }
+        var routes = routeStore.routes.slice(0, routeStore.routes.size());
+        for (var r = 0; r < routes.size(); r++) {
+            removeLocalRoute(routeStore.routeId(routes[r]));
+        }
+        refreshBloodhoundPicker();
     }
 
     (:extendedCode)
@@ -1373,6 +1554,7 @@ class StandaloneMapView extends PlatformMapView {
             notifyBloodhoundChanged();
         }
         markersDirty = true;
+        refreshBloodhoundPicker();
         WatchUi.requestUpdate();
     }
 
@@ -1618,6 +1800,7 @@ class StandaloneMapView extends PlatformMapView {
         }
         PlatformMapView.onUpdate(dc);
         drawRoutes(dc);
+        drawIncomingCircles(dc);
         drawTeamOverlay(dc);
         drawIncomingUserOverlays(dc);
         if (mapButtonsVisible) {
@@ -1666,7 +1849,9 @@ class StandaloneMapView extends PlatformMapView {
         for (var index = 0; index < drawnPointIds.size(); index++) {
             var markerId = drawnPointIds[index];
             var details = incomingDetails.get(markerId);
-            if (!(details instanceof Dictionary) || details.get("isPoint") == true || details.get("isUser") != true || !isIncomingUserVisible(markerId)) { continue; }
+            if (!(details instanceof Dictionary) || details.get("isAlert") == true || !isIncomingUserVisible(markerId)) { continue; }
+            var generic = details.get("generic") == true;
+            if (!generic && (details.get("isPoint") == true || details.get("isUser") != true)) { continue; }
             var location = pointLocations.get(markerId);
             if (location == null) { continue; }
             var screen = pointScreenPosition(location);
@@ -1675,10 +1860,91 @@ class StandaloneMapView extends PlatformMapView {
             var markerY = screen[1].toNumber();
             if (markerX < 0 || markerX >= screenWidth || markerY < 0 || markerY >= screenHeight) { continue; }
             var team = (details as Dictionary).get("team").toString();
-            var color = teamColorValue(trimMapText(team));
+            var color = generic ? incomingAffiliationColor(details.get("type") as String) : teamColorValue(trimMapText(team));
+            if (generic && drawIncomingCotSymbol(dc, markerX, markerY, details.get("type") as String, color)) { continue; }
             dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_TRANSPARENT);
             dc.fillCircle(markerX, markerY, 7);
             drawTeamDot(dc, markerX, markerY, color);
+        }
+    }
+
+    function drawIncomingCotSymbol(dc, x, y, cotType as String, color as Number) as Boolean {
+        var symbol = incomingCotSymbol(cotType);
+        if (symbol.length() == 0) { return false; }
+        dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_TRANSPARENT);
+        dc.fillCircle(x, y, 11);
+        dc.setColor(color, Graphics.COLOR_TRANSPARENT);
+        dc.setPenWidth(2);
+        if (symbol.equals("fixed")) {
+            dc.drawLine(x, y - 8, x, y + 8);
+            dc.drawLine(x - 8, y + 2, x, y - 3);
+            dc.drawLine(x, y - 3, x + 8, y + 2);
+            dc.drawLine(x - 4, y + 8, x, y + 5);
+            dc.drawLine(x, y + 5, x + 4, y + 8);
+        } else if (symbol.equals("rotary")) {
+            dc.drawLine(x - 8, y - 6, x + 8, y - 6);
+            dc.drawLine(x, y - 6, x, y + 1);
+            dc.drawLine(x - 4, y + 1, x + 4, y + 1);
+            dc.drawLine(x - 4, y + 1, x - 4, y + 5);
+            dc.drawLine(x + 4, y + 1, x + 4, y + 5);
+            dc.drawLine(x - 6, y + 8, x + 6, y + 8);
+        } else if (symbol.equals("uav")) {
+            dc.drawLine(x - 6, y - 6, x + 6, y + 6);
+            dc.drawLine(x - 6, y + 6, x + 6, y - 6);
+            dc.drawCircle(x - 6, y - 6, 3);
+            dc.drawCircle(x + 6, y - 6, 3);
+            dc.drawCircle(x - 6, y + 6, 3);
+            dc.drawCircle(x + 6, y + 6, 3);
+        } else if (symbol.equals("sea")) {
+            dc.drawLine(x - 8, y + 1, x + 8, y + 1);
+            dc.drawLine(x - 8, y + 1, x - 4, y + 7);
+            dc.drawLine(x - 4, y + 7, x + 4, y + 7);
+            dc.drawLine(x + 4, y + 7, x + 8, y + 1);
+            dc.drawLine(x, y + 1, x, y - 8);
+            dc.drawLine(x, y - 8, x + 6, y - 2);
+            dc.drawLine(x + 6, y - 2, x, y - 2);
+        } else if (symbol.equals("vehicle")) {
+            dc.drawLine(x - 8, y + 4, x - 8, y - 3);
+            dc.drawLine(x - 8, y - 3, x + 8, y - 3);
+            dc.drawLine(x + 8, y - 3, x + 8, y + 4);
+            dc.drawLine(x - 8, y + 4, x + 8, y + 4);
+            dc.fillCircle(x - 5, y + 7, 2);
+            dc.fillCircle(x + 5, y + 7, 2);
+        } else {
+            dc.drawCircle(x, y, 5);
+            dc.drawLine(x - 9, y, x + 9, y);
+            dc.drawLine(x, y - 9, x, y + 9);
+        }
+        dc.setPenWidth(1);
+        return true;
+    }
+
+    function drawIncomingCircles(dc) as Void {
+        var count = 0;
+        for (var index = 0; index < drawnPointIds.size() && count < 16; index++) {
+            var id = drawnPointIds[index];
+            var details = incomingDetails.get(id);
+            var radius = details instanceof Dictionary ? details.get("circleRadius") : null;
+            if (!(radius instanceof Float) || !pointLocations.hasKey(id)) { continue; }
+            count++;
+            var center = pointLocations.get(id).toDegrees();
+            var cosLat = Math.cos(Math.toRadians(center[0]));
+            if (cosLat.abs() < 0.01) { continue; }
+            var previous = [];
+            dc.setColor(incomingAffiliationColor(details.get("type") as String), Graphics.COLOR_TRANSPARENT);
+            for (var segment = 0; segment <= 32; segment++) {
+                var angle = segment * 2 * Math.PI / 32;
+                var lat = center[0] + radius * Math.cos(angle) / 111195.0;
+                var lon = center[1] + radius * Math.sin(angle) / (111195.0 * cosLat);
+                var screen = routeScreenPoint({"lat" => lat, "lon" => lon});
+                if (screen != null && previous.size() > 0) {
+                    var line = clippedRouteSegment(previous, screen, screenWidth - 1, screenHeight - 1);
+                    if (line != null) {
+                        dc.drawLine(line[0].toNumber(), line[1].toNumber(), line[2].toNumber(), line[3].toNumber());
+                    }
+                }
+                previous = screen == null ? [] : screen;
+            }
         }
     }
 
@@ -1698,6 +1964,7 @@ class StandaloneMapView extends PlatformMapView {
         dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_TRANSPARENT);
         dc.drawCircle(markerX, markerY, 8);
         drawTeamDot(dc, markerX, markerY, teamColor);
+        drawSelfMarkerLabel(dc, markerX, markerY);
 
         if (isBloodhoundActive()) {
             var bearing = Math.toRadians(bearingDegrees(currentPosition, pointLocations.get(bloodhoundPointId)));
@@ -1723,6 +1990,30 @@ class StandaloneMapView extends PlatformMapView {
         dc.drawCircle(x, y, 5);
     }
 
+    function selfMarkerLabel() as String {
+        var callsign = application.getCallsign();
+        return callsign.length() == 0 ? "You" : callsign + " (you)";
+    }
+
+    function drawSelfMarkerLabel(dc as Graphics.Dc, markerX as Number, markerY as Number) as Void {
+        var callsign = application.getCallsign();
+        var label = callsign.length() == 0 ? "You" : callsign + " (you)";
+        var availableWidth = screenWidth - 8;
+        while (label.length() > 3 && dc.getTextWidthInPixels(label, Graphics.FONT_XTINY) > availableWidth) {
+            if (callsign.length() == 0) { break; }
+            callsign = callsign.substring(0, callsign.length() - 1);
+            label = callsign.length() == 0 ? "You" : callsign + " (you)";
+        }
+        var width = dc.getTextWidthInPixels(label, Graphics.FONT_XTINY);
+        var height = dc.getFontHeight(Graphics.FONT_XTINY);
+        var x = clamp(markerX - width / 2, 2, screenWidth - width - 2).toNumber();
+        var y = clamp(markerY - height - 10, 2, screenHeight - height - 2).toNumber();
+        dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_TRANSPARENT);
+        dc.fillRectangle(x - 2, y - 1, width + 4, height + 2);
+        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
+        dc.drawText(x, y, Graphics.FONT_XTINY, label, Graphics.TEXT_JUSTIFY_LEFT);
+    }
+
     function drawBloodhound(dc) as Void {
         if (bloodhoundPointId == null || pointLocations.hasKey(bloodhoundPointId) == false) {
             return;
@@ -1744,7 +2035,8 @@ class StandaloneMapView extends PlatformMapView {
             var target = pointLocations.get(bloodhoundPointId);
             var rangeMeters = distanceMeters(currentPosition, target).toNumber();
             var bearing = bearingDegrees(currentPosition, target).toNumber();
-            dc.drawText(screenWidth / 2, panelTop + 22, Graphics.FONT_XTINY, application.text(Rez.Strings.TextRange) + " " + rangeMeters.toString() + " m", Graphics.TEXT_JUSTIFY_CENTER);
+            dc.drawText(screenWidth / 2, panelTop + 22, Graphics.FONT_XTINY,
+                application.text(Rez.Strings.TextRange) + " " + application.formatDistance(rangeMeters, 0), Graphics.TEXT_JUSTIFY_CENTER);
             dc.drawText(screenWidth / 2, panelTop + 40, Graphics.FONT_XTINY, application.text(Rez.Strings.TextBearing) + " " + bearing.toString() + " deg", Graphics.TEXT_JUSTIFY_CENTER);
         }
     }
@@ -1789,6 +2081,12 @@ class StandaloneMapView extends PlatformMapView {
 
     function isBloodhoundActive() as Boolean {
         return bloodhoundPointId != null && pointLocations.hasKey(bloodhoundPointId);
+    }
+
+    function bloodhoundTargetIcon() {
+        if (!isBloodhoundActive()) { return null; }
+        return bloodhoundPointId instanceof String && bloodhoundPointId.find("route-point:") == 0
+            ? Rez.Drawables.PickerRouteIcon : Rez.Drawables.PickerHoundIcon;
     }
 
     function getBloodhoundTitle() as String {
@@ -1851,7 +2149,7 @@ class StandaloneMapView extends PlatformMapView {
         if (latitude < -80 || latitude > 84) {
             return "MGRS unavailable";
         }
-        var zone = Math.floor((longitude + 180) / 6).toNumber() + 1;
+        var zone = clamp(Math.floor((longitude + 180) / 6).toNumber() + 1, 1, 60);
         if (latitude >= 56 && latitude < 64 && longitude >= 3 && longitude < 12) {
             zone = 32;
         }
@@ -1994,15 +2292,16 @@ class StandaloneMapView extends PlatformMapView {
 
     (:extendedCode)
     function dropAtCurrentLocationAs(type as Symbol) as Boolean {
+        application.requestPositionForAction("self_marker");
         var info = Position.getInfo();
         var droppedAt = utcTimeLabel(Time.now());
         var location = info != null && info.accuracy >= Position.QUALITY_USABLE
             && application.isLocationServicesEnabled() ? info.position : null;
-        return addPoint(location, type, newPointTitle(droppedAt), droppedAt);
+        return queuePoint(location, type, newPointTitle(droppedAt), droppedAt, true);
     }
 
     function hasPoints() as Boolean {
-        if (pointOrder.size() > 0) { return true; }
+        if (pointOrder.size() > 0 || pendingSelfPoints.size() > 0) { return true; }
         if (takClient != null) {
             for (var i = 0; i < takClient.pointReplies.replies.size(); i++) {
                 var entry = takClient.pointReplies.replies[i];
@@ -2013,6 +2312,7 @@ class StandaloneMapView extends PlatformMapView {
     }
 
     function snapToSelf() {
+        application.requestPositionForAction("map");
         var info = Position.getInfo();
         if (info != null && info.position != null) {
             centerOn(info.position);
@@ -2083,23 +2383,58 @@ class StandaloneMapView extends PlatformMapView {
 
     (:extendedCode)
     function addPoint(location, type, label, droppedAt as String) as Boolean {
+        return queuePoint(location, type, label, droppedAt, false);
+    }
+
+    function queuePoint(location, type, label, droppedAt as String, atSelf as Boolean) as Boolean {
+        label = trimNewPointTitle(label as String);
         var id = "point-" + nextPointNumber.toString();
-        if (takClient == null || !takClient.sendMarker(id, location, type, label, "")) { return false; }
+        if (takClient == null) { return false; }
+        var phoneOwned = atSelf && takClient.phoneLocationSupported;
+        var previousPending = pendingSelfPoints.slice(0, pendingSelfPoints.size());
+        if (phoneOwned && location == null) {
+            expirePendingSelfPoints();
+            if (pendingSelfPoints.size() >= 20) {
+                WatchUi.showToast(WatchUi.loadResource(Rez.Strings.PointReplyQueueFull), null);
+                return false;
+            }
+            pendingSelfPoints.add({"id" => id, "type" => typeToString(type), "title" => label,
+                "droppedAt" => droppedAt, "createdAt" => Time.now().value()});
+            if (!takClient.saveOfflineValue("pendingSelfPoints", pendingSelfPoints)) {
+                pendingSelfPoints = previousPending;
+                return false;
+            }
+        }
+        if (!(atSelf ? takClient.sendSelfMarker(id, location, type, label, "")
+                : takClient.sendMarker(id, location, type, label, ""))) {
+            pendingSelfPoints = previousPending;
+            if (phoneOwned && location == null) { takClient.saveOfflineValue("pendingSelfPoints", pendingSelfPoints); }
+            return false;
+        }
         nextPointNumber += 1;
         Application.Storage.setValue("nextPointNumber", nextPointNumber);
         defaultPointType = type;
         Application.Storage.setValue("defaultPointType", typeToString(type));
-        if (location != null) { saveResolvedPoint(id, location, type, label, droppedAt); }
+        if (location != null) {
+            storeResolvedPoint(id, location, type, label, droppedAt, phoneOwned ? "phone" : "", "");
+        }
         return true;
     }
 
     (:extendedCode)
     function saveResolvedPoint(id as String, location, type, label, droppedAt as String) as Void {
+        storeResolvedPoint(id, location, type, label, droppedAt, "", "");
+    }
+
+    function storeResolvedPoint(id as String, location, type, label, droppedAt as String,
+            source as String, revision as String) as Void {
         markers.put(id, createPointMarker(location, type, label));
         pointLocations.put(id, location);
         var localInfo = Time.Gregorian.info(Time.now(), Time.FORMAT_SHORT);
         var localTime = localInfo.hour.format("%02d") + ":" + localInfo.min.format("%02d");
-        pointDetails.put(id, {"type" => type, "title" => label, "remark" => "", "droppedAt" => droppedAt, "localTime" => localTime, "createdAt" => Time.now().value()});
+        pointDetails.put(id, {"type" => type, "title" => label, "remark" => "", "droppedAt" => droppedAt,
+            "localTime" => localTime, "createdAt" => Time.now().value(),
+            "locationSource" => source, "phoneRevision" => revision});
         var newestFirst = [id];
         for (var orderIndex = 0; orderIndex < pointOrder.size(); orderIndex++) {
             newestFirst.add(pointOrder[orderIndex]);
@@ -2113,30 +2448,75 @@ class StandaloneMapView extends PlatformMapView {
     (:extendedCode)
     function resolvePendingPoints(location as Position.Location) as Void {
         if (takClient == null) { return; }
+        expirePendingSelfPoints();
+        for (var pendingIndex = 0; pendingIndex < pendingSelfPoints.size(); pendingIndex++) {
+            var pending = pendingSelfPoints[pendingIndex];
+            var id = pending.get("id") as String;
+            if (!pointLocations.hasKey(id)) {
+                storeResolvedPoint(id, location, typeFromString(pending.get("type") as String),
+                    pending.get("title"), pending.get("droppedAt") as String, "phone", "");
+            }
+        }
+        if (pendingSelfPoints.size() > 0) {
+            pendingSelfPoints = [];
+            takClient.saveOfflineValue("pendingSelfPoints", pendingSelfPoints);
+        }
         takClient.expirePointReplies();
         for (var i = 0; i < takClient.pointReplies.replies.size(); i++) {
             var entry = takClient.pointReplies.replies[i];
             var payload = entry.get("payload") as Dictionary;
             if (!entry.get("msgType").equals("marker") || payload.get("lat") != null) { continue; }
+            var source = payload.get("locationSource");
+            if (source instanceof String && source.equals("phone")) { continue; }
             var degrees = location.toDegrees();
             payload.put("lat", degrees[0]);
             payload.put("lon", degrees[1]);
             var id = payload.get("localId") as String;
             var cotType = payload.get("type").toString();
             var type = cotType.find("a-h-") == 0 ? :hostile : cotType.find("a-f-") == 0 ? :friendly : cotType.find("a-n-") == 0 ? :neutral : :unknown;
-            saveResolvedPoint(id, location, type, payload.get("title").toString(), utcTimeLabel(Time.now()));
+            if (!pointLocations.hasKey(id)) {
+                saveResolvedPoint(id, location, type, payload.get("title").toString(), utcTimeLabel(Time.now()));
+            } else {
+                pointLocations.put(id, location);
+                markers.put(id, createPointMarker(location, type, payload.get("title").toString()));
+                markersDirty = true;
+                savePoints();
+            }
         }
         takClient.savePointReplies();
         takClient.flushPointReplies();
     }
 
-    (:extendedCode)
+    function expirePendingSelfPoints() as Void {
+        var now = Time.now().value();
+        for (var i = pendingSelfPoints.size() - 1; i >= 0; i--) {
+            var created = pendingSelfPoints[i].get("createdAt") as Number;
+            if (created > now || now - created >= 86400) {
+                pendingSelfPoints.remove(pendingSelfPoints[i]);
+                System.println("Pending self marker expired before a watch fix");
+            }
+        }
+    }
+
     function newPointTitle(droppedAt as String) as String {
         var callsign = application.getCallsign();
         return callsign.length() == 0 ? droppedAt : callsign + "_" + droppedAt;
     }
 
-    (:extendedCode)
+    function trimNewPointTitle(value as String) as String {
+        var chars = value.toCharArray();
+        var end = chars.size();
+        while (end > 0) {
+            var code = chars[end - 1].toNumber();
+            if (!((code >= 9 && code <= 13) || code == 0x20 || code == 0x85
+                    || code == 0xa0 || code == 0x1680 || (code >= 0x2000 && code <= 0x200a)
+                    || code == 0x2028 || code == 0x2029 || code == 0x202f
+                    || code == 0x205f || code == 0x3000)) { break; }
+            end--;
+        }
+        return value.substring(0, end);
+    }
+
     function utcTimeLabel(moment as Time.Moment) as String {
         var timeInfo = Time.Gregorian.utcInfo(moment, Time.FORMAT_SHORT);
         return timeInfo.hour.format("%02d") + timeInfo.min.format("%02d") + timeInfo.sec.format("%02d") + "Z";
@@ -2200,8 +2580,16 @@ class StandaloneMapView extends PlatformMapView {
                     result.add(alertMarker);
                 } else {
                     var cotType = details.get("type") as String;
-                    var type = cotType.find("a-h-") != null ? :hostile : cotType.find("a-f-") != null ? :friendly : cotType.find("a-n-") != null ? :neutral : :unknown;
-                    result.add(createPointMarker(pointLocations.get(markerId), type, incomingPointTitle(markerId)));
+                    if (details.get("generic") == true) {
+                        var genericMarker = new WatchUi.MapMarker(pointLocations.get(markerId));
+                        var dot = WatchUi.loadResource(Rez.Drawables.GenericDotIcon);
+                        genericMarker.setIcon(dot, 7, 7);
+                        genericMarker.setLabel(incomingPointTitle(markerId));
+                        result.add(genericMarker);
+                    } else {
+                        var type = cotType.find("a-h-") != null ? :hostile : cotType.find("a-f-") != null ? :friendly : cotType.find("a-n-") != null ? :neutral : :unknown;
+                        result.add(createPointMarker(pointLocations.get(markerId), type, incomingPointTitle(markerId)));
+                    }
                 }
             } else {
                 result.add(markers.get(markerId));
@@ -2395,9 +2783,9 @@ class StandaloneMapView extends PlatformMapView {
     function getPointDistanceLabel(id) as String {
         var location = pointLocations.get(id);
         if (currentPosition == null || location == null) {
-            return "-- km";
+            return "--";
         }
-        return (distanceMeters(currentPosition, location) / 1000.0).format("%.2f") + " km";
+        return application.formatDistance(distanceMeters(currentPosition, location), 2);
     }
 
     (:extendedCode)
@@ -2440,18 +2828,28 @@ class StandaloneMapView extends PlatformMapView {
 
     (:extendedCode)
     function movePointToCurrentLocation(id) as Boolean {
+        application.requestPositionForAction("self_marker");
         var info = Position.getInfo();
-        if (info == null || info.position == null || pointDetails.hasKey(id) == false) {
-            WatchUi.showToast(application.text(Rez.Strings.TextLocationUnavailable), null);
+        if (pointDetails.hasKey(id) == false || takClient == null) {
+            WatchUi.showToast(application.text(Rez.Strings.IncomingPointUnavailable), null);
             return false;
         }
-        currentPosition = info.position;
-        markersDirty = true;
-        var previous = pointLocations.get(id);
-        pointLocations.put(id, info.position);
-        if (!updatePoint(id, pointDetails.get(id) as Dictionary)) {
-            pointLocations.put(id, previous);
+        var location = info != null && info.position != null ? info.position : currentPosition;
+        var details = copiedPointDetails(id);
+        if (!takClient.sendSelfMarker(id, location, details.get("type") as Symbol,
+                safeDetailString(details, "title", ""), safeDetailString(details, "remark", ""))) {
             return false;
+        }
+        details.put("locationSource", takClient.phoneLocationSupported ? "phone" : "");
+        pointDetails.put(id, details);
+        savePoints();
+        if (location != null) {
+            currentPosition = location;
+            pointLocations.put(id, location);
+            markers.put(id, createPointMarker(location, details.get("type"), details.get("title")));
+            markersDirty = true;
+            savePoints();
+            WatchUi.requestUpdate();
         }
         return true;
     }
@@ -2480,7 +2878,12 @@ class StandaloneMapView extends PlatformMapView {
         var type = details.get("type") as Symbol;
         var title = safeDetailString(details, "title", defaultPointTitle(type));
         var remark = safeDetailString(details, "remark", "");
-        if (takClient != null && !takClient.sendMarker(id, location, type, title, remark)) { return false; }
+        if (takClient != null) {
+            var atSelf = safeDetailString(details, "locationSource", "").equals("phone");
+            if (atSelf) { application.requestPositionForAction("self_marker"); }
+            if (!(atSelf ? takClient.sendSelfMarker(id, location, type, title, remark)
+                    : takClient.sendMarker(id, location, type, title, remark))) { return false; }
+        }
         pointDetails.put(id, details);
         markers.put(id, createPointMarker(location, type, title));
         markersDirty = true;
@@ -2491,7 +2894,8 @@ class StandaloneMapView extends PlatformMapView {
 
     (:extendedCode)
     function deletePoint(id) as Boolean {
-        if (id == null || pointLocations == null || pointLocations.hasKey(id) == false) {
+        if (id == null || pointLocations == null || pointLocations.hasKey(id) == false
+                || !pointDetails.hasKey(id) || pointOrder.indexOf(id) < 0) {
             WatchUi.showToast(WatchUi.loadResource(Rez.Strings.IncomingPointUnavailable), null);
             return false;
         }
@@ -2518,6 +2922,13 @@ class StandaloneMapView extends PlatformMapView {
             if (!deletePoint(pointIds[i])) { complete = false; }
         }
         if (takClient != null) {
+            var pending = pendingSelfPoints.slice(0, pendingSelfPoints.size());
+            for (var pendingIndex = 0; pendingIndex < pending.size(); pendingIndex++) {
+                if (takClient.deleteMarker(pending[pendingIndex].get("id") as String)) {
+                    pendingSelfPoints.remove(pending[pendingIndex]);
+                } else { complete = false; }
+            }
+            if (!takClient.saveOfflineValue("pendingSelfPoints", pendingSelfPoints)) { complete = false; }
             var entries = takClient.pointReplies.replies.slice(0, takClient.pointReplies.replies.size());
             for (var j = 0; j < entries.size(); j++) {
                 var entry = entries[j];
@@ -2529,19 +2940,29 @@ class StandaloneMapView extends PlatformMapView {
         }
         if (!complete) { return false; }
 
+        clearPersistedDroppedWaypoints();
+        WatchUi.requestUpdate();
+        return true;
+    }
+
+    function clearPersistedDroppedWaypoints() as Void {
         var waypoints = PersistedContent.getAppWaypoints();
         var waypoint = waypoints.next();
         while (waypoint != null) {
             waypoint.remove();
             waypoint = waypoints.next();
         }
-        WatchUi.requestUpdate();
-        return true;
     }
 
-    (:extendedCode)
+    function incomingEntityNow() as Number { return Time.now().value(); }
+
     function pruneIncomingEntities() as Boolean {
-        var now = Time.now().value();
+        var now = incomingEntityNow();
+        var pendingCount = pendingSelfPoints.size();
+        expirePendingSelfPoints();
+        if (pendingSelfPoints.size() != pendingCount && takClient != null) {
+            takClient.saveOfflineValue("pendingSelfPoints", pendingSelfPoints);
+        }
         var usersChanged = false;
         var users = userSourceStates.keys();
         for (var userIndex = 0; userIndex < users.size(); userIndex++) {
@@ -2574,7 +2995,10 @@ class StandaloneMapView extends PlatformMapView {
                 }
             } else if (details instanceof Dictionary && details.get("isUser") == true) {
                 continue;
-            } else if (now - incomingLastSeen.get(id) > 300) {
+            } else if ((details instanceof Dictionary && details.get("staleDeadline") instanceof String
+                    && (details.get("staleDeadline") as String).length() > 0
+                    && userDeadlineExpired(details.get("staleDeadline") as String))
+                    || now - incomingLastSeen.get(id) > 300) {
                 staleIds.add(id);
             }
         }
@@ -2614,11 +3038,14 @@ class StandaloneMapView extends PlatformMapView {
         var lonSpan = RouteNavigation.longitudeSpan(topLeft[1], bottomRight[1]);
         var centerLon = topLeft[1] + lonSpan / 2;
         var halfLat = (topLeft[0] - bottomRight[0]) * scale / 2;
-        var halfLon = lonSpan * scale / 2;
-        var west = halfLon >= 180 ? -180.0 : RouteNavigation.wrapLongitude(centerLon - halfLon);
-        var east = halfLon >= 180 ? 180.0 : RouteNavigation.wrapLongitude(centerLon + halfLon);
-        mapTopLeft = new Position.Location({:latitude => centerLat + halfLat, :longitude => west, :format => :degrees});
-        mapBottomRight = new Position.Location({:latitude => centerLat - halfLat, :longitude => east, :format => :degrees});
+        var halfLon = (bottomRight[1] - topLeft[1]) * scale / 2;
+        if (halfLat < 0) { halfLat = -halfLat; }
+        if (halfLon < 0) { halfLon = -halfLon; }
+        if (halfLat < 0.00005) { halfLat = 0.00005; }
+        if (halfLon < 0.00005) { halfLon = 0.00005; }
+        centerLat = clamp(centerLat, -90 + halfLat, 90 - halfLat);
+        mapTopLeft = new Position.Location({:latitude => centerLat + halfLat, :longitude => centerLon - halfLon, :format => :degrees});
+        mapBottomRight = new Position.Location({:latitude => centerLat - halfLat, :longitude => centerLon + halfLon, :format => :degrees});
         applyMapVisibleArea();
         WatchUi.requestUpdate();
     }
@@ -2748,24 +3175,57 @@ class MapLayersMenuDelegate extends WatchUi.Menu2InputDelegate {
 
 function buildMapSelectionMenu(map as StandaloneMapView, ids as Array<String>, includeSelf as Boolean) as WatchUi.Menu2 {
     var menu = createMenu("Select Map Item");
+    var entries = [];
     for (var index = 0; index < ids.size(); index++) {
         var id = ids[index];
         var route = map.routeStore.route(id);
         var routePoint = map.routeStore.point(id);
+        var label;
+        var subtitle;
         if (route != null) {
-            addMenuEntry(menu, route.get("name") as String,
-                WatchUi.loadResource(Rez.Strings.RoutesWhole) + " | " + route.get("serverId"), id);
+            label = route.get("name") as String;
+            subtitle = WatchUi.loadResource(Rez.Strings.RoutesWhole) + " | " + route.get("serverId");
         } else if (routePoint != null) {
-            addMenuEntry(menu, map.routeStore.title(routePoint),
-                (routePoint.get("route") as Dictionary).get("name"), id);
+            label = map.routeStore.title(routePoint);
+            subtitle = (routePoint.get("route") as Dictionary).get("name");
         } else if (map.incomingDetails.hasKey(id)) {
-            addMenuEntry(menu, map.incomingPointTitle(id), map.incomingPointDetailLabel(id), id);
+            label = map.incomingPointTitle(id);
+            subtitle = map.incomingPointDetailLabel(id);
         } else {
-            addMenuEntry(menu, map.getPointText(id, "title"), map.getPointTypeLabel(id), id);
+            label = map.getPointText(id, "title");
+            subtitle = map.getPointTypeLabel(id);
         }
+        var entry = {"label" => label, "subtitle" => subtitle, "id" => id};
+        var position = entries.size();
+        while (position > 0
+                && (entries[position - 1].get("label") as String).toLower()
+                    .compareTo((label as String).toLower()) > 0) {
+            position--;
+        }
+        entries.add(entry);
+        for (var move = entries.size() - 1; move > position; move--) {
+            entries[move] = entries[move - 1];
+        }
+        entries[position] = entry;
     }
     if (includeSelf) {
-        addMenuEntry(menu, map.application.text(Rez.Strings.TextSelf), null, :self);
+        var label = map.application.text(Rez.Strings.TextSelf);
+        var entry = {"label" => label, "subtitle" => null, "id" => :self};
+        var position = entries.size();
+        while (position > 0
+                && (entries[position - 1].get("label") as String).toLower()
+                    .compareTo(label.toLower()) > 0) {
+            position--;
+        }
+        entries.add(entry);
+        for (var move = entries.size() - 1; move > position; move--) {
+            entries[move] = entries[move - 1];
+        }
+        entries[position] = entry;
+    }
+    for (var index = 0; index < entries.size(); index++) {
+        var entry = entries[index] as Dictionary;
+        addMenuEntry(menu, entry.get("label") as String, entry.get("subtitle"), entry.get("id"));
     }
     addMenuEntry(menu, WatchUi.loadResource(Rez.Strings.LabelCancel), null, :cancel);
     return menu;

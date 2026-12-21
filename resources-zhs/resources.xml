@@ -109,7 +109,6 @@
     <string id="TextGaitTracking">步态追踪</string>
     <string id="TextGateRunner">Gate Runner</string>
     <string id="TextGunshot">枪伤</string>
-    <string id="TextGunshotInjury">枪伤</string>
     <string id="TextHeartRate">心率</string>
     <string id="TextHeartRateThreshold">心率阈值</string>
     <string id="TextHeight">身高</string>
@@ -207,4 +206,10 @@
     <string id="PickerShowOnMap">在地图上显示</string>
     <string id="PickerDetails">详情</string>
     <string id="PickerRemaining">剩余 $1$</string>
+    <string id="TopMetricAlertThresholds">Alert thresholds</string>
+    <string id="TopMetricEnableAlerts">Enable alerts</string>
+    <string id="TopMetricPhysioMonitors">Physiological monitors</string>
+    <string id="TopMetricSkinTemp">Skin Temp</string>
+    <string id="TopMetricSteps">Steps</string>
+    <string id="TopMetricTitle">Top Display Metric</string>
 </resources>
