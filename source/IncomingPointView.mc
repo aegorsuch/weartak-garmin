@@ -1,10 +1,12 @@
 import Toybox.Lang;
 import Toybox.WatchUi;
 
+(:extendedCode)
 function buildIncomingPointsMenu(app as StandaloneApp) as WatchUi.Menu2 {
     return new IncomingPointsMenu(app);
 }
 
+(:extendedCode)
 class IncomingPointsMenu extends WatchUi.Menu2 {
     var app as StandaloneApp;
     var refreshing as Boolean = false;
@@ -74,6 +76,7 @@ class IncomingPointsMenu extends WatchUi.Menu2 {
     }
 }
 
+(:extendedCode)
 function buildIncomingPointActions(map as StandaloneMapView, id as String) as WatchUi.Menu2 {
     var menu = createMenu(map.incomingPointTitle(id));
     var details = map.incomingDetails.get(id);
@@ -103,6 +106,7 @@ function buildIncomingPointActions(map as StandaloneMapView, id as String) as Wa
 }
 
 // Direct-chat UID for a selected map user; null for points, alerts, self or the broadcast room.
+(:extendedCode)
 function incomingUserChatUid(map as StandaloneMapView, id as String) as String? {
     var details = map.incomingDetails.get(id);
     if (!(details instanceof Dictionary) || details.get("isUser") != true
@@ -113,11 +117,13 @@ function incomingUserChatUid(map as StandaloneMapView, id as String) as String? 
     return uid as String;
 }
 
+(:extendedCode)
 function incomingUserChatRoom(map as StandaloneMapView, id as String) as Dictionary? {
     var uid = incomingUserChatUid(map, id);
     return uid == null ? null : map.application.chats.open(uid, map.bloodhoundTargetLabel(id, uid), false);
 }
 
+(:extendedCode)
 function openIncomingUserChat(map as StandaloneMapView, id as String) as Boolean {
     var room = incomingUserChatRoom(map, id);
     if (room == null) { return false; }
@@ -125,6 +131,7 @@ function openIncomingUserChat(map as StandaloneMapView, id as String) as Boolean
     return true;
 }
 
+(:extendedCode)
 class IncomingPointsDelegate extends WatchUi.Menu2InputDelegate {
     var app as StandaloneApp;
 
@@ -147,6 +154,7 @@ class IncomingPointsDelegate extends WatchUi.Menu2InputDelegate {
     }
 }
 
+(:extendedCode)
 class IncomingPointActionsDelegate extends WatchUi.Menu2InputDelegate {
     var map as StandaloneMapView;
     var pointId as String;

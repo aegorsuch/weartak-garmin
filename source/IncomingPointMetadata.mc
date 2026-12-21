@@ -155,6 +155,39 @@ function incomingPointStaleDeadline(metadata as Dictionary) as String {
     return "";
 }
 
+(:extendedCode)
+function validCotUtcTimestamp(value) as Boolean {
+    if (!(value instanceof String) || value.length() < 20 || value.length() > 40
+            || !value.substring(value.length() - 1, value.length()).equals("Z")) { return false; }
+    var digits = "0123456789";
+    for (var index = 0; index < 19; index++) {
+        var character = value.substring(index, index + 1);
+        if (index == 4 || index == 7) {
+            if (!character.equals("-")) { return false; }
+        } else if (index == 10) {
+            if (!character.equals("T")) { return false; }
+        } else if (index == 13 || index == 16) {
+            if (!character.equals(":")) { return false; }
+        } else if (digits.find(character) == null) { return false; }
+    }
+    if (value.length() > 20) {
+        if (value.length() < 22 || !value.substring(19, 20).equals(".")) { return false; }
+        for (var index = 20; index < value.length() - 1; index++) {
+            if (digits.find(value.substring(index, index + 1)) == null) { return false; }
+        }
+    }
+    var year = value.substring(0, 4).toNumber();
+    var month = value.substring(5, 7).toNumber();
+    var day = value.substring(8, 10).toNumber();
+    if (year < 1 || month < 1 || month > 12 || day < 1
+            || value.substring(11, 13).toNumber() > 23 || value.substring(14, 16).toNumber() > 59
+            || value.substring(17, 19).toNumber() > 59) { return false; }
+    var days = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    var maximum = days[month - 1];
+    if (month == 2 && year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)) { maximum++; }
+    return day <= maximum;
+}
+
 function incomingPointCategory(cotType as String, metadata as Dictionary) as String {
     var candidates = ["category", "catg", "alertType", "type", "desc"];
     var emergency = metadata.get("emergency");

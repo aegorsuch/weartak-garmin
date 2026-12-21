@@ -20,24 +20,33 @@ class RouteFixtures {
 (:test)
 function routeAtomicValidationAndCapacity(logger) as Boolean {
     var store = new RouteStore();
-    Test.assert(store.receive("route", RouteFixtures.payload("server", "one", 64)));
-    Test.assert(store.receive("route", RouteFixtures.payload("server", "two", 64)));
+    var perRouteLimit = routePointLimit();
+    var totalLimit = routeTotalPointLimit();
+    Test.assert(store.receive("route", RouteFixtures.payload("server", "one", perRouteLimit)));
+    var remaining = totalLimit - perRouteLimit;
+    if (remaining >= 2) {
+        Test.assert(store.receive("route", RouteFixtures.payload("server", "two", remaining)));
+    }
     Test.assert(!store.receive("route", RouteFixtures.payload("server", "three", 2)));
-    Test.assertEqual(store.routes.size(), 2);
+    Test.assertEqual(store.routes.size(), remaining >= 2 ? 2 : 1);
     Test.assert(store.error != null);
-    Test.assert(!store.receive("route", RouteFixtures.payload("server", "one", 65)));
-    Test.assertEqual((store.find("server", "one").get("points") as Array).size(), 64);
+    Test.assert(!store.receive("route", RouteFixtures.payload("server", "one", perRouteLimit + 1)));
+    Test.assertEqual((store.find("server", "one").get("points") as Array).size(), perRouteLimit);
     var invalid = RouteFixtures.payload("server", "one", 2);
     (invalid.get("points") as Array)[1].put("lat", 91);
     Test.assert(!store.receive("route", invalid));
-    Test.assertEqual((store.find("server", "one").get("points") as Array).size(), 64);
+    Test.assertEqual((store.find("server", "one").get("points") as Array).size(), perRouteLimit);
     Test.assert(store.receive("route", RouteFixtures.payload("server", "one", 2)));
     Test.assert(store.receive("route", RouteFixtures.payload("server", "three", 2)));
     Test.assert(store.receive("routes_reset", {"routeVersion" => 1}));
     for (var i = 0; i < 8; i++) { Test.assert(store.receive("route", RouteFixtures.payload("s", i.toString(), 2))); }
     Test.assert(!store.receive("route", RouteFixtures.payload("s", "overflow", 2)));
+    if (totalLimit == 16) {
+        Test.assert(!store.receive("route", RouteFixtures.payload("s", "0", 3)));
+        Test.assert(store.receive("route_remove", {"routeVersion" => 1, "serverId" => "s", "uid" => "1"}));
+    }
     Test.assert(store.receive("route", RouteFixtures.payload("s", "0", 3)));
-    Test.assertEqual(store.routes.size(), 8);
+    Test.assertEqual(store.routes.size(), totalLimit == 16 ? 7 : 8);
     return true;
 }
 
@@ -288,6 +297,56 @@ function routeProjectionWaitsForValidMapBounds(logger) as Boolean {
     Test.assert(map.routeScreenPoint(point) != null);
     map.drawRoutes(capture);
     Test.assertEqual(capture.lines.size(), 1);
+    return true;
+}
+
+(:test)
+function pointProjectionMatchesRoutesAcrossDateline(logger) as Boolean {
+    var map = new TestMapSelectionView();
+    map.screenWidth = 200;
+    map.screenHeight = 200;
+    map.mapTopLeft = new Position.Location({:latitude => 10.0, :longitude => 170.0, :format => :degrees});
+    map.mapBottomRight = new Position.Location({:latitude => 0.0, :longitude => -170.0, :format => :degrees});
+    var location = new Position.Location({:latitude => 5.0, :longitude => -175.0, :format => :degrees});
+    var pointScreen = map.pointScreenPosition(location);
+    var routeScreen = map.routeScreenPoint({"lat" => 5.0, "lon" => -175.0});
+    Test.assert((pointScreen[0] - 150).abs() < 1);
+    Test.assert((pointScreen[1] - 100).abs() < 1);
+    Test.assert((pointScreen[0] - routeScreen[0]).abs() < 1);
+    Test.assert(map.isLocationAtScreen(location, 150, 100));
+    map.mapBottomRight = map.mapTopLeft;
+    Test.assert(map.pointScreenPosition(location) == null);
+    Test.assert(!map.isLocationAtScreen(location, 150, 100));
+    return true;
+}
+
+(:test)
+class TestDatelineMap extends TestMapSelectionView {
+    var droppedLocation;
+    function initialize() { TestMapSelectionView.initialize(); }
+    function addPoint(location, type, label, droppedAt as String) as Boolean {
+        droppedLocation = location;
+        return true;
+    }
+}
+
+(:test)
+function mapNavigationPreservesDatelineBounds(logger) as Boolean {
+    var map = new TestDatelineMap();
+    map.mapTopLeft = new Position.Location({:latitude => 10.0, :longitude => 170.0, :format => :degrees});
+    map.mapBottomRight = new Position.Location({:latitude => 0.0, :longitude => -170.0, :format => :degrees});
+    map.dropAtScreen(100, 100);
+    Test.assert(map.droppedLocation != null);
+    Test.assert((map.droppedLocation.toDegrees()[1].abs() - 180).abs() < 0.01);
+    map.zoom(0.5);
+    Test.assert((map.mapTopLeft.toDegrees()[1] - 175).abs() < 0.01);
+    Test.assert((map.mapBottomRight.toDegrees()[1] + 175).abs() < 0.01);
+    map.pan(WatchUi.SWIPE_RIGHT);
+    Test.assert((map.mapTopLeft.toDegrees()[1] - 177.5).abs() < 0.01);
+    Test.assert((map.mapBottomRight.toDegrees()[1] + 172.5).abs() < 0.01);
+    map.panPixels(100, 0);
+    Test.assert((map.mapTopLeft.toDegrees()[1] - 172.5).abs() < 0.01);
+    Test.assert((map.mapBottomRight.toDegrees()[1] + 177.5).abs() < 0.01);
     return true;
 }
 

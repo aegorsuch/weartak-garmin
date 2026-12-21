@@ -10,7 +10,33 @@ import Toybox.Time;
 import Toybox.Timer;
 import Toybox.WatchUi;
 
-class StandaloneMapView extends WatchUi.MapView {
+class IncomingUserSource {
+    var latitude;
+    var longitude;
+    var cotType as String;
+    var callSign as String?;
+    var team as String?;
+    var role as String?;
+    var source as String;
+    var sender as String = "";
+    var revision as String = "";
+    var deadline as String = "";
+    var seen as Number = 0;
+    var bounded as Boolean = false;
+
+    function initialize(lat, lon, type as String, name as String?, teamName as String?, roleName as String?,
+            sourceName as String) {
+        latitude = lat;
+        longitude = lon;
+        cotType = type;
+        callSign = name;
+        team = teamName;
+        role = roleName;
+        source = sourceName;
+    }
+}
+
+class StandaloneMapView extends PlatformMapView {
     var screenWidth;
     var screenHeight;
     var mapTopLeft;
@@ -30,6 +56,8 @@ class StandaloneMapView extends WatchUi.MapView {
     var phoneUserExcludedUids = [];
     var phoneUserIdentityReady as Boolean = false;
     var phoneUserSyncRequested as Boolean = false;
+    var phoneUserMapIncomplete as Boolean = false;
+    var routeDataIncomplete as Boolean = false;
     var alertOrdering = {};
     var hiddenMapTeams as Array<String> = [];
     var hiddenMapRoles as Array<String> = [];
@@ -54,6 +82,7 @@ class StandaloneMapView extends WatchUi.MapView {
     var followingRouteIndex as Number = 0;
     var routeFollowMenu as RouteFollowMenu? = null;
 
+    (:extendedCode)
     function startRoute(id as String, nearest as Boolean) as Boolean {
         var route = routeStore.route(id);
         if (route == null) { routeUnavailable(); return false; }
@@ -73,6 +102,7 @@ class StandaloneMapView extends WatchUi.MapView {
         return true;
     }
 
+    (:extendedCode)
     function stopRoute() as Void {
         if (followingRouteId == null) { return; }
         setBloodhoundPoint(null);
@@ -115,11 +145,13 @@ class StandaloneMapView extends WatchUi.MapView {
             [RouteNavigation.remaining(route.get("points") as Array, followingRouteIndex, currentPosition).toNumber()]);
     }
 
+    (:extendedCode)
     function receiveRoute(kind as String, payload as Dictionary) as Void {
         if (kind.equals("routes_error")) {
             var message = payload.get("error");
             if (payload.get("routeVersion") == 1 && routeStore.validText(message, 256, false)) {
                 System.println("TAK route transfer failed");
+                routeDataIncomplete = true;
                 WatchUi.showToast(message as String, null);
             } else {
                 System.println("TAK route error rejected: invalid payload");
@@ -128,6 +160,22 @@ class StandaloneMapView extends WatchUi.MapView {
         }
         if (!routeStore.receive(kind, payload)) {
             System.println("TAK route rejected: " + routeStore.error);
+            routeDataIncomplete = true;
+            if (routePointLimit() < ROUTE_POINT_LIMIT && kind.equals("route")) {
+                var server = payload.get("serverId");
+                var uid = payload.get("uid");
+                if (server instanceof String && uid instanceof String) {
+                    var previous = routeStore.find(server, uid);
+                    if (previous != null) {
+                        var selected = bloodhoundPointId instanceof String ? routeStore.point(bloodhoundPointId) : null;
+                        if ((followingRouteId != null && followingRouteId.equals(routeStore.routeId(previous)))
+                                || (selected != null && selected.get("route") == previous)) {
+                            setBloodhoundPoint(null);
+                            notifyBloodhoundChanged();
+                        }
+                    }
+                }
+            }
             WatchUi.showToast(routeStore.error, null);
             return;
         }
@@ -137,6 +185,7 @@ class StandaloneMapView extends WatchUi.MapView {
         WatchUi.requestUpdate();
     }
 
+    (:extendedCode)
     function refreshRouteBloodhound() as Void {
         if (followingRouteId != null) { updateRouteFollow(); evaluateBloodhoundProximity(); return; }
         if (!(bloodhoundPointId instanceof String) || bloodhoundPointId.find("route-point:") != 0) { return; }
@@ -151,6 +200,7 @@ class StandaloneMapView extends WatchUi.MapView {
         notifyBloodhoundChanged();
     }
 
+    (:extendedCode)
     function toggleRouteBloodhound(id as String) as Void {
         var selected = routeStore.point(id);
         if (selected == null) { routeUnavailable(); return; }
@@ -167,10 +217,12 @@ class StandaloneMapView extends WatchUi.MapView {
         notifyBloodhoundChanged();
     }
 
+    (:extendedCode)
     function routeUnavailable() as Void {
         WatchUi.showToast(WatchUi.loadResource(Rez.Strings.RoutesUnavailable), null);
     }
 
+    (:extendedCode)
     function removeLocalRoute(id as String) as Boolean {
         if (!routeStore.removeLocal(id)) { routeUnavailable(); return false; }
         refreshRouteBloodhound();
@@ -180,6 +232,7 @@ class StandaloneMapView extends WatchUi.MapView {
         return true;
     }
 
+    (:extendedCode)
     function focusBloodhoundItem(id as String) as Boolean {
         var route = routeStore.route(id);
         var points;
@@ -201,22 +254,26 @@ class StandaloneMapView extends WatchUi.MapView {
         return true;
     }
 
+    (:extendedCode)
     function refreshBloodhoundPicker() as Void {
         if (routeFollowMenu != null) { routeFollowMenu.refresh(); }
         if (application != null && application.incomingPointsMenu != null) { application.incomingPointsMenu.refresh(); }
     }
 
+    (:extendedCode)
     function showRouteFollow(id as String) as Void {
         if (routeStore.route(id) == null) { routeUnavailable(); return; }
         WatchUi.pushView(new RouteFollowMenu(self, id), new RouteFollowDelegate(self, id), WatchUi.SLIDE_LEFT);
     }
 
+    (:extendedCode)
     function showRoute(id as String) as Void {
         var menu = buildRouteMenu(self, id);
         if (menu == null) { routeUnavailable(); return; }
         WatchUi.pushView(menu, new RouteMenuDelegate(self, id), WatchUi.SLIDE_LEFT);
     }
 
+    (:extendedCode)
     function showRoutePoint(id as String) as Void {
         var menu = buildRoutePointMenu(self, id);
         if (menu == null) { routeUnavailable(); return; }
@@ -224,17 +281,8 @@ class StandaloneMapView extends WatchUi.MapView {
     }
 
     function routeScreenPoint(point as Dictionary) as Array? {
-        if (mapTopLeft == null || mapBottomRight == null || screenWidth <= 0 || screenHeight <= 0) { return null; }
-        var left = mapTopLeft.toDegrees();
-        var right = mapBottomRight.toDegrees();
-        var span = right[1] - left[1];
-        if (span < 0) { span += 360; }
-        if (span == 0 || left[0] == right[0]) { return null; }
-        var delta = point.get("lon") - (left[1] + span / 2.0);
-        while (delta < -180) { delta += 360; }
-        while (delta > 180) { delta -= 360; }
-        return [(delta + span / 2.0) / span * screenWidth,
-            (left[0] - point.get("lat")) / (left[0] - right[0]) * screenHeight];
+        return RouteNavigation.screenPoint(mapTopLeft, mapBottomRight, screenWidth, screenHeight,
+            point.get("lat"), point.get("lon"));
     }
 
     function drawRoutes(dc) as Void {
@@ -263,6 +311,7 @@ class StandaloneMapView extends WatchUi.MapView {
         }
     }
 
+    (:extendedCode)
     function routesAtScreen(x, y) as Array<String> {
         var hits = [];
         if (!routesVisible || mapTopLeft == null || mapBottomRight == null
@@ -292,11 +341,11 @@ class StandaloneMapView extends WatchUi.MapView {
     }
 
     function initialize() {
-        WatchUi.MapView.initialize();
+        PlatformMapView.initialize();
         screenWidth = System.getDeviceSettings().screenWidth;
         screenHeight = System.getDeviceSettings().screenHeight;
         setScreenVisibleArea(0, 0, screenWidth, screenHeight);
-        setMapMode(WatchUi.MAP_MODE_PREVIEW);
+        setPreviewMode();
         var currentInfo = Position.getInfo();
         if (currentInfo != null && currentInfo.position != null) {
             currentPosition = currentInfo.position;
@@ -312,6 +361,7 @@ class StandaloneMapView extends WatchUi.MapView {
         loadIncomingAlertPersistence();
     }
 
+    (:extendedCode)
     function loadIncomingAlertPersistence() as Void {
         var stored = Application.Storage.getValue("dismissedIncomingPoints");
         if (stored instanceof Dictionary) {
@@ -323,6 +373,7 @@ class StandaloneMapView extends WatchUi.MapView {
         }
     }
 
+    (:extendedCode)
     function saveIncomingAlertPersistence() as Void {
         try {
             Application.Storage.setValue("dismissedIncomingPoints", dismissedIncomingPoints);
@@ -334,6 +385,7 @@ class StandaloneMapView extends WatchUi.MapView {
         }
     }
 
+    (:extendedCode)
     function loadStoredStringArray(key as String) as Array<String> {
         var value = Application.Storage.getValue(key);
         if (!(value instanceof Array)) { return []; }
@@ -352,6 +404,7 @@ class StandaloneMapView extends WatchUi.MapView {
         return normalized;
     }
 
+    (:extendedCode)
     function typeToString(type as Symbol) as String {
         if (type == :friendly) {
             return "friendly";
@@ -363,6 +416,7 @@ class StandaloneMapView extends WatchUi.MapView {
         return "unknown";
     }
 
+    (:extendedCode)
     function typeFromString(type as String) as Symbol {
         if (type.equals("friendly")) {
             return :friendly;
@@ -374,6 +428,7 @@ class StandaloneMapView extends WatchUi.MapView {
         return :unknown;
     }
 
+    (:extendedCode)
     function savePoints() as Void {
         var saved = [];
         for (var i = 0; i < pointOrder.size(); i++) {
@@ -397,6 +452,7 @@ class StandaloneMapView extends WatchUi.MapView {
         Application.Storage.setValue("nextPointNumber", nextPointNumber);
     }
 
+    (:extendedCode)
     function loadPoints() as Void {
         var nextNumber = Application.Storage.getValue("nextPointNumber");
         if (nextNumber instanceof Number) { nextPointNumber = nextNumber; }
@@ -496,6 +552,7 @@ class StandaloneMapView extends WatchUi.MapView {
         }
     }
 
+    (:extendedCode)
     function showPointTypeMenu(pointId) as Void {
         if (routeStore.route(pointId) != null) { showRoute(pointId); return; }
         if (routeStore.point(pointId) != null) { showRoutePoint(pointId); return; }
@@ -508,12 +565,14 @@ class StandaloneMapView extends WatchUi.MapView {
         WatchUi.pushView(menu, new PointDetailsMenuDelegate(self, pointId, menu), WatchUi.SLIDE_LEFT);
     }
 
+    (:extendedCode)
     function showSelfMenu() as Void {
         if (currentPosition != null) {
             showCoordinateMenu(application.text(Rez.Strings.TextSelf), currentPosition);
         }
     }
 
+    (:extendedCode)
     function showMapItemsAtScreen(x, y) as Void {
         var ids = pointsAtScreen(x, y);
         var routes = routesAtScreen(x, y);
@@ -528,11 +587,13 @@ class StandaloneMapView extends WatchUi.MapView {
         }
     }
 
+    (:extendedCode)
     function showMapSelectionMenu(ids as Array<String>, includeSelf as Boolean) as Void {
         WatchUi.pushView(buildMapSelectionMenu(self, ids, includeSelf),
             new MapSelectionMenuDelegate(self), WatchUi.SLIDE_UP);
     }
 
+    (:extendedCode)
     function showSelectedMapItem(id as String or Symbol) as Void {
         if (id == :self) {
             if (currentPosition == null) {
@@ -551,6 +612,7 @@ class StandaloneMapView extends WatchUi.MapView {
         }
     }
 
+    (:extendedCode)
     function toggleBloodhound(pointId) as Void {
         if (bloodhoundPointId != null && bloodhoundPointId.equals(pointId)) {
             setBloodhoundPoint(null);
@@ -560,6 +622,7 @@ class StandaloneMapView extends WatchUi.MapView {
         notifyBloodhoundChanged();
     }
 
+    (:extendedCode)
     function setBloodhoundPoint(pointId) as Void {
         followingRouteId = null;
         followingRouteIndex = 0;
@@ -580,6 +643,7 @@ class StandaloneMapView extends WatchUi.MapView {
     }
 
     // Phone-initiated changes must not echo a command back, so only local edits notify.
+    (:extendedCode)
     function notifyBloodhoundChanged() as Void {
         if (takClient != null) { takClient.bloodhoundSync.localTargetChanged(); }
     }
@@ -594,6 +658,7 @@ class StandaloneMapView extends WatchUi.MapView {
         return bloodhoundTarget();
     }
 
+    (:extendedCode)
     function bloodhoundTargetFor(pointId as String) as Dictionary? {
         var uid = bloodhoundTargetUid(pointId);
         var location = pointLocations.get(pointId);
@@ -608,6 +673,7 @@ class StandaloneMapView extends WatchUi.MapView {
         };
     }
 
+    (:extendedCode)
     function bloodhoundTargetUid(pointId as String) as String? {
         if (routeStore.point(pointId) != null) { return pointId; }
         var details = incomingDetails.get(pointId);
@@ -618,6 +684,7 @@ class StandaloneMapView extends WatchUi.MapView {
         return pointDetails.hasKey(pointId) ? "garmin-marker-" + pointId : null;
     }
 
+    (:extendedCode)
     function bloodhoundTargetLabel(pointId as String, uid as String) as String {
         var selected = routeStore.point(pointId);
         if (selected != null) { return routeStore.title(selected); }
@@ -634,6 +701,7 @@ class StandaloneMapView extends WatchUi.MapView {
         return uid;
     }
 
+    (:extendedCode)
     function bloodhoundPointIdForUid(uid as String) as String? {
         var selected = routeStore.point(uid);
         if (selected != null) {
@@ -657,6 +725,7 @@ class StandaloneMapView extends WatchUi.MapView {
         return null;
     }
 
+    (:extendedCode)
     function startBloodhoundFromPhone(target as Dictionary) as Boolean {
         var uid = target.get("uid");
         if (!(uid instanceof String)) { return false; }
@@ -666,6 +735,7 @@ class StandaloneMapView extends WatchUi.MapView {
         return true;
     }
 
+    (:extendedCode)
     function stopBloodhoundFromPhone(uid as String) as Boolean {
         if (bloodhoundPointId == null || !uid.equals(bloodhoundTargetUid(bloodhoundPointId as String))) {
             return false;
@@ -675,12 +745,14 @@ class StandaloneMapView extends WatchUi.MapView {
     }
 
     // The watch tracks the target from its own entity stream, so a move only needs acknowledging.
+    (:extendedCode)
     function updateBloodhoundFromPhone(target as Dictionary) as Boolean {
         var uid = target.get("uid");
         return uid instanceof String && bloodhoundPointId != null
             && (uid as String).equals(bloodhoundTargetUid(bloodhoundPointId as String));
     }
 
+    (:extendedCode)
     function updateIncomingCot(uid as String, latitude, longitude, cotType as String, callSign as String?, team as String?, role as String?, metadata as Dictionary) as Void {
         var markerId = "cot-" + uid;
         if (metadata == null) { metadata = {}; }
@@ -763,6 +835,7 @@ class StandaloneMapView extends WatchUi.MapView {
         WatchUi.requestUpdate();
     }
 
+    (:extendedCode)
     function applyPhoneUserLifecycle(action as String, payload as Dictionary) as Void {
         if (action.equals("remove")) {
             var uid = payload.get("uid");
@@ -770,8 +843,8 @@ class StandaloneMapView extends WatchUi.MapView {
                 var sources = userSourceStates.get(uid);
                 var previous = sources instanceof Dictionary ? sources.get("phone-relay") : null;
                 var revision = incomingPointRevision(payload);
-                if (previous instanceof Dictionary && revision.length() > 0
-                        && compareIncomingRevision(revision, previous.get("revision") as String) < 0) { return; }
+                if (previous instanceof IncomingUserSource && revision.length() > 0
+                        && compareIncomingRevision(revision, previous.revision) < 0) { return; }
                 removeIncomingUserSource(uid as String, "phone-relay");
             }
             return;
@@ -810,7 +883,10 @@ class StandaloneMapView extends WatchUi.MapView {
                     retained.add(entity.get("uid"));
                 }
             }
-            if (payload.get("truncated") == true) {
+            if (phoneUserLimit() < PHONE_USER_RETAINED_LIMIT) {
+                phoneUserMapIncomplete = false;
+                if (payload.get("truncated") == true) { markPhoneUserMapIncomplete(); }
+            } else if (payload.get("truncated") == true) {
                 WatchUi.showToast("Phone map limited to nearest 50 entities", null);
             }
             var ids = userSourceStates.keys();
@@ -829,20 +905,22 @@ class StandaloneMapView extends WatchUi.MapView {
         phoneUserExcludedUids = [];
         phoneUserIdentityReady = false;
         phoneUserSyncRequested = false;
+        phoneUserMapIncomplete = false;
         var ids = userSourceStates.keys();
         for (var index = 0; index < ids.size(); index++) {
             removeIncomingUserSource(ids[index] as String, "phone-relay");
         }
     }
 
+    (:extendedCode)
     function updateIncomingUser(uid as String, latitude, longitude, cotType as String,
             callSign as String?, team as String?, role as String?, metadata as Dictionary) as Void {
         var source = incomingPointSource(metadata);
         var revision = incomingPointRevision(metadata);
         var sources = userSourceStates.get(uid);
         var previous = sources instanceof Dictionary ? sources.get(source) : null;
-        if (previous instanceof Dictionary
-                && compareIncomingRevision(revision, previous.get("revision") as String) < 0) { return; }
+        if (previous instanceof IncomingUserSource
+                && compareIncomingRevision(revision, previous.revision) < 0) { return; }
         if (source.equals("phone-relay") && metadata.get("isUser") == true && !phoneUserIdentityReady) {
             System.println("Phone user update ignored until identity snapshot is available");
             return;
@@ -860,11 +938,16 @@ class StandaloneMapView extends WatchUi.MapView {
         }
         if (!isIncomingCoordinateValue(latitude) || !isIncomingCoordinateValue(longitude)
                 || latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) { return; }
-        var boundedPhoneUser = source.equals("phone-relay") && metadata.get("isUser") == true;
-        if (boundedPhoneUser && previous == null && phoneRelayUserCount() >= PHONE_USER_RETAINED_LIMIT) {
+        var boundedPhoneUser = source.equals("phone-relay")
+            && (metadata.get("isUser") == true || phoneUserLimit() < PHONE_USER_RETAINED_LIMIT);
+        if (boundedPhoneUser && previous == null && phoneRelayUserCount() >= phoneUserLimit()) {
+            if (phoneUserLimit() < PHONE_USER_RETAINED_LIMIT) {
+                markPhoneUserMapIncomplete();
+                return;
+            }
             if (!phoneUserSyncRequested) {
                 phoneUserSyncRequested = true;
-                if (takClient != null) {
+                if (takClient != null && takClient.isConnected()) {
                     takClient.transmit("entity_sync_request", {
                         "limit" => PHONE_USER_RETAINED_LIMIT, "protocolVersion" => 1, "routeVersion" => 1
                     });
@@ -883,19 +966,26 @@ class StandaloneMapView extends WatchUi.MapView {
             sources = {};
             userSourceStates.put(uid, sources);
         }
-        var copy = {};
-        var keys = metadata.keys();
-        for (var index = 0; index < keys.size(); index++) { copy.put(keys[index], metadata.get(keys[index])); }
-        copy.put("__userRebuild", true);
-        sources.put(source, {
-            "uid" => uid, "lat" => latitude, "lon" => longitude, "type" => cotType,
-            "callSign" => callSign, "team" => team, "role" => role, "metadata" => copy,
-            "revision" => revision, "staleDeadline" => stale, "seen" => Time.now().value(),
-            "boundedPhoneUser" => boundedPhoneUser
-        });
+        var userSource = new IncomingUserSource(latitude, longitude, cotType, callSign, team, role, source);
+        userSource.sender = incomingPointSender(metadata);
+        userSource.revision = revision;
+        userSource.deadline = stale;
+        userSource.seen = Time.now().value();
+        userSource.bounded = boundedPhoneUser;
+        sources.put(source, userSource);
         rebuildIncomingUser(uid);
     }
 
+    (:extendedCode)
+    function markPhoneUserMapIncomplete() as Void {
+        if (!phoneUserMapIncomplete) {
+            phoneUserMapIncomplete = true;
+            WatchUi.showToast("Map incomplete: data omitted", null);
+            WatchUi.requestUpdate();
+        }
+    }
+
+    (:extendedCode)
     function evictOldestIncomingUser() as Boolean {
         for (var index = 0; index < incomingIds.size(); index++) {
             var id = incomingIds[index] as String;
@@ -913,7 +1003,7 @@ class StandaloneMapView extends WatchUi.MapView {
             var sourceKeys = sources.keys();
             for (var sourceIndex = 0; sourceIndex < sourceKeys.size(); sourceIndex++) {
                 var record = sources.get(sourceKeys[sourceIndex]);
-                var seen = record.get("seen");
+                var seen = record.seen;
                 if (seen instanceof Number && (oldestSeen == null || seen < oldestSeen)) {
                     oldestUid = ids[index];
                     oldestSeen = seen;
@@ -925,34 +1015,25 @@ class StandaloneMapView extends WatchUi.MapView {
         return true;
     }
 
+    (:extendedCode)
     function phoneRelayUserCount() as Number {
         var count = 0;
         var ids = userSourceStates.keys();
         for (var index = 0; index < ids.size(); index++) {
             var sources = userSourceStates.get(ids[index]);
             var record = sources instanceof Dictionary ? sources.get("phone-relay") : null;
-            if (record instanceof Dictionary && record.get("boundedPhoneUser") == true) { count++; }
+            if (record instanceof IncomingUserSource && record.bounded) { count++; }
         }
         return count;
     }
 
+    (:extendedCode)
     function userDeadlineExpired(deadline as String) as Boolean {
-        if (deadline.length() < 20) { return true; }
-        var digits = "0123456789";
-        for (var index = 0; index < 19; index++) {
-            var character = deadline.substring(index, index + 1);
-            if (index == 4 || index == 7) {
-                if (!character.equals("-")) { return true; }
-            } else if (index == 10) {
-                if (!character.equals("T")) { return true; }
-            } else if (index == 13 || index == 16) {
-                if (!character.equals(":")) { return true; }
-            } else if (digits.find(character) == null) { return true; }
-        }
-        if (!deadline.substring(deadline.length() - 1, deadline.length()).equals("Z")) { return true; }
+        if (!validCotUtcTimestamp(deadline)) { return true; }
         return compareCotTimestamp(deadline, currentCotTimestamp()) <= 0;
     }
 
+    (:extendedCode)
     function removeIncomingUserSource(uid as String, source as String) as Void {
         var sources = userSourceStates.get(uid);
         if (!(sources instanceof Dictionary) || !sources.hasKey(source)) { return; }
@@ -961,6 +1042,7 @@ class StandaloneMapView extends WatchUi.MapView {
         rebuildIncomingUser(uid);
     }
 
+    (:extendedCode)
     function rebuildIncomingUser(uid as String) as Void {
         var sources = userSourceStates.get(uid);
         var selected = null;
@@ -968,8 +1050,8 @@ class StandaloneMapView extends WatchUi.MapView {
             var keys = sources.keys();
             for (var index = 0; index < keys.size(); index++) {
                 var candidate = sources.get(keys[index]);
-                if (selected == null || compareIncomingRevision(candidate.get("revision") as String,
-                        selected.get("revision") as String) > 0) { selected = candidate; }
+                if (selected == null || compareIncomingRevision(candidate.revision,
+                        selected.revision) > 0) { selected = candidate; }
             }
         }
         var markerId = "cot-" + uid;
@@ -982,12 +1064,16 @@ class StandaloneMapView extends WatchUi.MapView {
             }
             return;
         }
-        var selectedRecord = selected as Dictionary;
-        updateIncomingCot(uid, selectedRecord.get("lat"), selectedRecord.get("lon"), selectedRecord.get("type") as String,
-            selectedRecord.get("callSign") as String?, selectedRecord.get("team") as String?,
-            selectedRecord.get("role") as String?, selectedRecord.get("metadata") as Dictionary);
+        var selectedRecord = selected as IncomingUserSource;
+        // Rebuild only needs the normalized metadata used by updateIncomingCot.
+        var metadata = {"__userRebuild" => true, "isUser" => true, "isPoint" => false,
+            "__source" => selectedRecord.source, "senderUID" => selectedRecord.sender,
+            "time" => selectedRecord.revision};
+        updateIncomingCot(uid, selectedRecord.latitude, selectedRecord.longitude, selectedRecord.cotType,
+            selectedRecord.callSign, selectedRecord.team, selectedRecord.role, metadata);
     }
 
+    (:extendedCode)
     function updateIncomingAlert(uid as String, latitude, longitude, cotType as String, callSign as String?,
             team as String?, role as String?, metadata as Dictionary) as Void {
         var markerId = "cot-" + uid;
@@ -1084,6 +1170,7 @@ class StandaloneMapView extends WatchUi.MapView {
         return lat >= -90.0 && lat <= 90.0 && lon >= -180.0 && lon <= 180.0;
     }
 
+    (:extendedCode)
     function rebuildVisibleAlert(markerId as String) as Void {
         var sources = alertSourceStates.get(markerId);
         var selected = null;
@@ -1165,6 +1252,7 @@ class StandaloneMapView extends WatchUi.MapView {
             ? "(" + WatchUi.loadResource(Rez.Strings.IncomingAlertLabel) + ") " + title : title;
     }
 
+    (:extendedCode)
     function incomingPointDetailLabel(id as String) as String {
         var details = incomingDetails.get(id);
         var detailsDict = details instanceof Dictionary ? details as Dictionary : null;
@@ -1200,12 +1288,14 @@ class StandaloneMapView extends WatchUi.MapView {
         return label + " · " + distanceMeters(currentPosition, location).format("%.0f") + " m";
     }
 
+    (:extendedCode)
     function markIncomingPointsSeen() as Void {
         if (pendingIncomingPoints.size() == 0) { return; }
         pendingIncomingPoints = [];
         application.refreshIncomingPointCount();
     }
 
+    (:extendedCode)
     function acknowledgeIncomingPoint(id as String) as Boolean {
         var details = incomingDetails.get(id);
         if (!(details instanceof Dictionary) || details.get("isPoint") != true) {
@@ -1221,6 +1311,7 @@ class StandaloneMapView extends WatchUi.MapView {
         return true;
     }
 
+    (:extendedCode)
     function markIncomingPointInPosition(id as String) as Boolean {
         var details = incomingDetails.get(id);
         if (!(details instanceof Dictionary) || bloodhoundPointId == null || !bloodhoundPointId.equals(id)) {
@@ -1233,6 +1324,7 @@ class StandaloneMapView extends WatchUi.MapView {
         return true;
     }
 
+    (:extendedCode)
     function removeAllIncomingPoints() as Void {
         for (var i = incomingIds.size() - 1; i >= 0; i--) {
             var id = incomingIds[i] as String;
@@ -1243,6 +1335,7 @@ class StandaloneMapView extends WatchUi.MapView {
         }
     }
 
+    (:extendedCode)
     function removeIncomingPoint(id as String, dismiss as Boolean) as Void {
         var details = incomingDetails.get(id);
         if (details instanceof Dictionary && details.get("isUser") == true) {
@@ -1283,6 +1376,7 @@ class StandaloneMapView extends WatchUi.MapView {
         WatchUi.requestUpdate();
     }
 
+    (:extendedCode)
     function removeIncomingAlertSource(source as String) as Void {
         var users = userSourceStates.keys();
         for (var userIndex = 0; userIndex < users.size(); userIndex++) {
@@ -1317,6 +1411,7 @@ class StandaloneMapView extends WatchUi.MapView {
         return cotType.find("a-") == 0 && cotType.find("-G-U-C") != null;
     }
 
+    (:extendedCode)
     function incomingUserGroups(isTeam as Boolean) as Array<Dictionary> {
         var names = {};
         var counts = {};
@@ -1455,6 +1550,7 @@ class StandaloneMapView extends WatchUi.MapView {
         return isMapGroupHidden(isTeam ? hiddenMapTeams : hiddenMapRoles, value);
     }
 
+    (:extendedCode)
     function toggleMapGroup(isTeam as Boolean, value as String) as Void {
         var key = normalizeMapGroup(value);
         if (key.length() == 0) { return; }
@@ -1520,7 +1616,7 @@ class StandaloneMapView extends WatchUi.MapView {
             }
             markersDirty = false;
         }
-        WatchUi.MapView.onUpdate(dc);
+        PlatformMapView.onUpdate(dc);
         drawRoutes(dc);
         drawTeamOverlay(dc);
         drawIncomingUserOverlays(dc);
@@ -1536,6 +1632,7 @@ class StandaloneMapView extends WatchUi.MapView {
         }
         drawBackControl(dc, screenWidth - controlSize - controlMargin, (screenHeight - controlSize) / 2);
         drawBloodhound(dc);
+        drawPhoneUserLimitWarning(dc, screenWidth, screenHeight, phoneUserMapIncomplete || routeDataIncomplete);
     }
 
     function drawLayersControl(dc) as Void {
@@ -1573,6 +1670,7 @@ class StandaloneMapView extends WatchUi.MapView {
             var location = pointLocations.get(markerId);
             if (location == null) { continue; }
             var screen = pointScreenPosition(location);
+            if (screen == null) { continue; }
             var markerX = screen[0].toNumber();
             var markerY = screen[1].toNumber();
             if (markerX < 0 || markerX >= screenWidth || markerY < 0 || markerY >= screenHeight) { continue; }
@@ -1589,6 +1687,7 @@ class StandaloneMapView extends WatchUi.MapView {
             return;
         }
         var screen = pointScreenPosition(currentPosition);
+        if (screen == null) { return; }
         var markerX = screen[0].toNumber();
         var markerY = screen[1].toNumber();
         if (markerX < 0 || markerX >= screenWidth || markerY < 0 || markerY >= screenHeight) {
@@ -1654,6 +1753,7 @@ class StandaloneMapView extends WatchUi.MapView {
         return isBloodhoundActive() && y >= screenHeight - 62 && y < screenHeight - 4 && x >= 4 && x < screenWidth - 4;
     }
 
+    (:extendedCode)
     function showBloodhoundCancelMenu() as Void {
         if (bloodhoundPointId != null && incomingDetails.hasKey(bloodhoundPointId)) {
             showPointTypeMenu(bloodhoundPointId);
@@ -1724,6 +1824,7 @@ class StandaloneMapView extends WatchUi.MapView {
         return bearingDegrees(currentPosition, pointLocations.get(bloodhoundPointId)).toNumber();
     }
 
+    (:extendedCode)
     function showCoordinateMenu(title as String, location) as Void {
         var menu = createMenu(title);
         var degrees = location.toDegrees();
@@ -1733,16 +1834,19 @@ class StandaloneMapView extends WatchUi.MapView {
         WatchUi.pushView(menu, new CoordinateMenuDelegate(), WatchUi.SLIDE_UP);
     }
 
+    (:extendedCode)
     function latLonLabel(location) as String {
         var degrees = location.toDegrees();
         return degrees[0].format("%.5f") + ", " + degrees[1].format("%.5f");
     }
 
+    (:extendedCode)
     function mgrsLabel(location) as String {
         var degrees = location.toDegrees();
         return mgrsFromLatLon(degrees[0], degrees[1]);
     }
 
+    (:extendedCode)
     function mgrsFromLatLon(latitude, longitude) as String {
         if (latitude < -80 || latitude > 84) {
             return "MGRS unavailable";
@@ -1774,6 +1878,7 @@ class StandaloneMapView extends WatchUi.MapView {
         return zone.toString() + band + " " + eastingLetter(zone, column) + northingLetter(zone, row) + " " + pad5(eastingRemainder) + " " + pad5(northingRemainder);
     }
 
+    (:extendedCode)
     function utmFromLatLon(latitude, longitude, zone) as Array {
         var a = 6378137.0;
         var eccSquared = 0.00669438;
@@ -1810,22 +1915,26 @@ class StandaloneMapView extends WatchUi.MapView {
         return [easting, northing];
     }
 
+    (:extendedCode)
     function latitudeBand(latitude) as String {
         var index = clamp(Math.floor((latitude + 80) / 8).toNumber(), 0, 19);
         return "CDEFGHJKLMNPQRSTUVWX".substring(index, index + 1);
     }
 
+    (:extendedCode)
     function eastingLetter(zone as Number, column as Number) as String {
         var set = (zone - 1) % 3;
         var letters = set == 0 ? "ABCDEFGH" : set == 1 ? "JKLMNPQR" : "STUVWXYZ";
         return letters.substring(column - 1, column);
     }
 
+    (:extendedCode)
     function northingLetter(zone as Number, row as Number) as String {
         var letters = (zone % 2) == 1 ? "ABCDEFGHJKLMNPQRSTUV" : "FGHJKLMNPQRSTUVABCDE";
         return letters.substring(row, row + 1);
     }
 
+    (:extendedCode)
     function pad5(value as Number) as String {
         var text = value.toString();
         while (text.length() < 5) {
@@ -1874,6 +1983,7 @@ class StandaloneMapView extends WatchUi.MapView {
         dc.drawLine(centerX - 8, centerY, centerX + 10, centerY + 12);
     }
 
+    (:extendedCode)
     function dropAtCurrentLocation() as Boolean {
         return dropAtCurrentLocationAs(defaultPointType);
     }
@@ -1882,6 +1992,7 @@ class StandaloneMapView extends WatchUi.MapView {
         return defaultPointType;
     }
 
+    (:extendedCode)
     function dropAtCurrentLocationAs(type as Symbol) as Boolean {
         var info = Position.getInfo();
         var droppedAt = utcTimeLabel(Time.now());
@@ -1909,6 +2020,7 @@ class StandaloneMapView extends WatchUi.MapView {
         }
     }
 
+    (:extendedCode)
     function dropAtScreen(x, y) {
         if (mapTopLeft == null || mapBottomRight == null) {
             return;
@@ -1921,7 +2033,7 @@ class StandaloneMapView extends WatchUi.MapView {
         var xRatio = x.toFloat() / screenWidth.toFloat();
         var yRatio = y.toFloat() / screenHeight.toFloat();
         var latitude = topLeft[0] + (bottomRight[0] - topLeft[0]) * yRatio;
-        var longitude = topLeft[1] + (bottomRight[1] - topLeft[1]) * xRatio;
+        var longitude = RouteNavigation.wrapLongitude(topLeft[1] + RouteNavigation.longitudeSpan(topLeft[1], bottomRight[1]) * xRatio);
         var droppedAt = utcTimeLabel(Time.now());
         addPoint(new Position.Location({:latitude => latitude, :longitude => longitude, :format => :degrees}), defaultPointType, newPointTitle(droppedAt), droppedAt);
         WatchUi.requestUpdate();
@@ -1942,6 +2054,7 @@ class StandaloneMapView extends WatchUi.MapView {
         return x >= left && x < left + controlSize && y >= top && y < top + controlSize;
     }
 
+    (:extendedCode)
     function showLayersMenu() as Void {
         var menu = buildMapLayersMenu(self);
         WatchUi.pushView(menu, new MapLayersMenuDelegate(self, menu), WatchUi.SLIDE_DOWN);
@@ -1968,6 +2081,7 @@ class StandaloneMapView extends WatchUi.MapView {
         return x >= left && x < left + controlSize && y >= top && y < top + controlSize;
     }
 
+    (:extendedCode)
     function addPoint(location, type, label, droppedAt as String) as Boolean {
         var id = "point-" + nextPointNumber.toString();
         if (takClient == null || !takClient.sendMarker(id, location, type, label, "")) { return false; }
@@ -1979,6 +2093,7 @@ class StandaloneMapView extends WatchUi.MapView {
         return true;
     }
 
+    (:extendedCode)
     function saveResolvedPoint(id as String, location, type, label, droppedAt as String) as Void {
         markers.put(id, createPointMarker(location, type, label));
         pointLocations.put(id, location);
@@ -1995,6 +2110,7 @@ class StandaloneMapView extends WatchUi.MapView {
         WatchUi.requestUpdate();
     }
 
+    (:extendedCode)
     function resolvePendingPoints(location as Position.Location) as Void {
         if (takClient == null) { return; }
         takClient.expirePointReplies();
@@ -2014,11 +2130,13 @@ class StandaloneMapView extends WatchUi.MapView {
         takClient.flushPointReplies();
     }
 
+    (:extendedCode)
     function newPointTitle(droppedAt as String) as String {
         var callsign = application.getCallsign();
         return callsign.length() == 0 ? droppedAt : callsign + "_" + droppedAt;
     }
 
+    (:extendedCode)
     function utcTimeLabel(moment as Time.Moment) as String {
         var timeInfo = Time.Gregorian.utcInfo(moment, Time.FORMAT_SHORT);
         return timeInfo.hour.format("%02d") + timeInfo.min.format("%02d") + timeInfo.sec.format("%02d") + "Z";
@@ -2031,7 +2149,7 @@ class StandaloneMapView extends WatchUi.MapView {
     }
 
     function createPointMarker(location, type, label) {
-        var marker = new WatchUi.MapMarker(location);
+        var marker = newPlatformMarker(location);
         var icon = iconForType(type);
         marker.setIcon(icon, icon.getWidth() / 2, icon.getHeight() / 2);
         marker.setLabel(label);
@@ -2075,7 +2193,7 @@ class StandaloneMapView extends WatchUi.MapView {
             if (incomingDetails.hasKey(markerId)) {
                 var details = incomingDetails.get(markerId) as Dictionary;
                 if (details.get("isAlert") == true) {
-                    var alertMarker = new WatchUi.MapMarker(pointLocations.get(markerId));
+                    var alertMarker = newPlatformMarker(pointLocations.get(markerId));
                     var alertIcon = WatchUi.loadResource(Rez.Drawables.AlertIcon);
                     alertMarker.setIcon(alertIcon, alertIcon.getWidth() / 2, alertIcon.getHeight() / 2);
                     alertMarker.setLabel(incomingPointTitle(markerId));
@@ -2093,11 +2211,9 @@ class StandaloneMapView extends WatchUi.MapView {
     }
 
     function pointScreenPosition(location) {
-        var topLeft = mapTopLeft.toDegrees();
-        var bottomRight = mapBottomRight.toDegrees();
         var degrees = location.toDegrees();
-        return [(degrees[1] - topLeft[1]) / (bottomRight[1] - topLeft[1]) * screenWidth,
-            (topLeft[0] - degrees[0]) / (topLeft[0] - bottomRight[0]) * screenHeight];
+        return RouteNavigation.screenPoint(mapTopLeft, mapBottomRight, screenWidth, screenHeight,
+            degrees[0], degrees[1]);
     }
 
     function pointsAtScreen(x, y) as Array<String> {
@@ -2141,6 +2257,7 @@ class StandaloneMapView extends WatchUi.MapView {
     function isLocationAtScreen(location, x, y) as Boolean {
         if (mapTopLeft == null || mapBottomRight == null) { return false; }
         var screen = pointScreenPosition(location);
+        if (screen == null) { return false; }
         if (screen[0] < 0 || screen[0] >= screenWidth || screen[1] < 0 || screen[1] >= screenHeight) {
             return false;
         }
@@ -2149,6 +2266,7 @@ class StandaloneMapView extends WatchUi.MapView {
         return dx * dx + dy * dy <= 14 * 14;
     }
 
+    (:extendedCode)
     function changePointType(id, type, label) {
         if (pointLocations.hasKey(id) == false || pointDetails.hasKey(id) == false) {
             return;
@@ -2166,6 +2284,7 @@ class StandaloneMapView extends WatchUi.MapView {
         }
     }
 
+    (:extendedCode)
     function defaultPointTitle(type as Symbol) as String {
         if (type == :friendly) {
             return application.text(Rez.Strings.TextFriendlyPoint);
@@ -2177,6 +2296,7 @@ class StandaloneMapView extends WatchUi.MapView {
         return application.text(Rez.Strings.TextUnknownPoint);
     }
 
+    (:extendedCode)
     function updatePointText(id, field, value) {
         if (pointLocations.hasKey(id) == false || pointDetails.hasKey(id) == false) {
             return;
@@ -2189,6 +2309,7 @@ class StandaloneMapView extends WatchUi.MapView {
         updatePoint(id, details);
     }
 
+    (:extendedCode)
     function getPointText(id, field) as String {
         var selected = routeStore.point(id);
         if (selected != null && field.equals("title")) { return routeStore.title(selected); }
@@ -2199,20 +2320,24 @@ class StandaloneMapView extends WatchUi.MapView {
         return value == null ? "" : value.toString();
     }
 
+    (:extendedCode)
     function getPointLocalTime(id as String) as String {
         if (!pointDetails.hasKey(id)) { return "Unknown"; }
         return safeDetailString(pointDetails.get(id) as Dictionary, "localTime", "Unknown");
     }
 
+    (:extendedCode)
     function getOrderedPointIds() as Array<String> {
         return pointOrder;
     }
 
+    (:extendedCode)
     function getPointIcon(id as String) {
         if (!pointDetails.hasKey(id)) { return iconForType(:unknown); }
         return iconForType((pointDetails.get(id) as Dictionary).get("type") as Symbol);
     }
 
+    (:extendedCode)
     function deleteLastPoint() as Boolean {
         if (pointOrder.size() == 0) {
             if (takClient != null) {
@@ -2228,6 +2353,7 @@ class StandaloneMapView extends WatchUi.MapView {
         return deletePoint(pointOrder[0] as String);
     }
 
+    (:extendedCode)
     function getPointTypeLabel(id) as String {
         if (pointDetails.hasKey(id) == false) {
             return application.text(Rez.Strings.TextUnknownPoint);
@@ -2240,6 +2366,7 @@ class StandaloneMapView extends WatchUi.MapView {
         return defaultPointTitle(type as Symbol);
     }
 
+    (:extendedCode)
     function getPointTypeShortLabel(id) as String {
         if (pointDetails.hasKey(id) == false) {
             return "Unknown";
@@ -2251,10 +2378,12 @@ class StandaloneMapView extends WatchUi.MapView {
         return "Unknown";
     }
 
+    (:extendedCode)
     function getPointLocation(id) {
         return pointLocations.get(id);
     }
 
+    (:extendedCode)
     function getPointDropTime(id) as String {
         if (pointDetails.hasKey(id) == false) {
             return "Unknown";
@@ -2262,6 +2391,7 @@ class StandaloneMapView extends WatchUi.MapView {
         return safeDetailString(pointDetails.get(id) as Dictionary, "droppedAt", "Unknown");
     }
 
+    (:extendedCode)
     function getPointDistanceLabel(id) as String {
         var location = pointLocations.get(id);
         if (currentPosition == null || location == null) {
@@ -2270,21 +2400,25 @@ class StandaloneMapView extends WatchUi.MapView {
         return (distanceMeters(currentPosition, location) / 1000.0).format("%.2f") + " km";
     }
 
+    (:extendedCode)
     function getPointLatitudeLabel(id) as String {
         var location = pointLocations.get(id);
         return location == null ? "--" : location.toDegrees()[0].format("%.5f");
     }
 
+    (:extendedCode)
     function getPointLongitudeLabel(id) as String {
         var location = pointLocations.get(id);
         return location == null ? "--" : location.toDegrees()[1].format("%.5f");
     }
 
+    (:extendedCode)
     function getPointMGRSLabel(id) as String {
         var location = pointLocations.get(id);
         return location == null ? "Unavailable" : mgrsLabel(location);
     }
 
+    (:extendedCode)
     function getPointBearingDegrees(id) as Number {
         var location = pointLocations.get(id);
         if (currentPosition == null || location == null) {
@@ -2293,6 +2427,7 @@ class StandaloneMapView extends WatchUi.MapView {
         return bearingDegrees(currentPosition, location).toNumber();
     }
 
+    (:extendedCode)
     function getPointCardinalDirection(id) as String {
         var directions = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
         var index = Math.floor((getPointBearingDegrees(id) + 22.5) / 45).toNumber() % 8;
@@ -2303,6 +2438,7 @@ class StandaloneMapView extends WatchUi.MapView {
         return bloodhoundPointId != null && bloodhoundPointId.equals(id);
     }
 
+    (:extendedCode)
     function movePointToCurrentLocation(id) as Boolean {
         var info = Position.getInfo();
         if (info == null || info.position == null || pointDetails.hasKey(id) == false) {
@@ -2320,6 +2456,7 @@ class StandaloneMapView extends WatchUi.MapView {
         return true;
     }
 
+    (:extendedCode)
     function copiedPointDetails(id) as Dictionary {
         var original = pointDetails.get(id) as Dictionary;
         var copy = {};
@@ -2328,6 +2465,7 @@ class StandaloneMapView extends WatchUi.MapView {
         return copy;
     }
 
+    (:extendedCode)
     function safeDetailString(details as Dictionary, key as String, fallback as String) as String {
         var value = details.get(key);
         if (value == null) {
@@ -2336,6 +2474,7 @@ class StandaloneMapView extends WatchUi.MapView {
         return value.toString();
     }
 
+    (:extendedCode)
     function updatePoint(id, details as Dictionary) as Boolean {
         var location = pointLocations.get(id);
         var type = details.get("type") as Symbol;
@@ -2350,6 +2489,7 @@ class StandaloneMapView extends WatchUi.MapView {
         return true;
     }
 
+    (:extendedCode)
     function deletePoint(id) as Boolean {
         if (id == null || pointLocations == null || pointLocations.hasKey(id) == false) {
             WatchUi.showToast(WatchUi.loadResource(Rez.Strings.IncomingPointUnavailable), null);
@@ -2370,6 +2510,7 @@ class StandaloneMapView extends WatchUi.MapView {
         return true;
     }
 
+    (:extendedCode)
     function clearDroppedPoints() as Boolean {
         var complete = true;
         var pointIds = pointOrder.slice(0, pointOrder.size());
@@ -2398,6 +2539,7 @@ class StandaloneMapView extends WatchUi.MapView {
         return true;
     }
 
+    (:extendedCode)
     function pruneIncomingEntities() as Boolean {
         var now = Time.now().value();
         var usersChanged = false;
@@ -2408,9 +2550,9 @@ class StandaloneMapView extends WatchUi.MapView {
             var sourceKeys = sources.keys();
             for (var sourceIndex = 0; sourceIndex < sourceKeys.size(); sourceIndex++) {
                 var record = sources.get(sourceKeys[sourceIndex]);
-                var deadline = record.get("staleDeadline") as String;
+                var deadline = record.deadline as String;
                 if ((deadline.length() > 0 && userDeadlineExpired(deadline))
-                        || (deadline.length() == 0 && (now - record.get("seen") > 300
+                        || (deadline.length() == 0 && (now - record.seen > 300
                             || (incomingLastSeen.get("cot-" + uid) instanceof Number
                                 && now - incomingLastSeen.get("cot-" + uid) > 300)))) {
                     removeIncomingUserSource(uid, sourceKeys[sourceIndex] as String);
@@ -2469,11 +2611,14 @@ class StandaloneMapView extends WatchUi.MapView {
         var topLeft = mapTopLeft.toDegrees();
         var bottomRight = mapBottomRight.toDegrees();
         var centerLat = (topLeft[0] + bottomRight[0]) / 2;
-        var centerLon = (topLeft[1] + bottomRight[1]) / 2;
+        var lonSpan = RouteNavigation.longitudeSpan(topLeft[1], bottomRight[1]);
+        var centerLon = topLeft[1] + lonSpan / 2;
         var halfLat = (topLeft[0] - bottomRight[0]) * scale / 2;
-        var halfLon = (bottomRight[1] - topLeft[1]) * scale / 2;
-        mapTopLeft = new Position.Location({:latitude => centerLat + halfLat, :longitude => centerLon - halfLon, :format => :degrees});
-        mapBottomRight = new Position.Location({:latitude => centerLat - halfLat, :longitude => centerLon + halfLon, :format => :degrees});
+        var halfLon = lonSpan * scale / 2;
+        var west = halfLon >= 180 ? -180.0 : RouteNavigation.wrapLongitude(centerLon - halfLon);
+        var east = halfLon >= 180 ? 180.0 : RouteNavigation.wrapLongitude(centerLon + halfLon);
+        mapTopLeft = new Position.Location({:latitude => centerLat + halfLat, :longitude => west, :format => :degrees});
+        mapBottomRight = new Position.Location({:latitude => centerLat - halfLat, :longitude => east, :format => :degrees});
         applyMapVisibleArea();
         WatchUi.requestUpdate();
     }
@@ -2482,7 +2627,8 @@ class StandaloneMapView extends WatchUi.MapView {
         var topLeft = mapTopLeft.toDegrees();
         var bottomRight = mapBottomRight.toDegrees();
         var latShift = (topLeft[0] - bottomRight[0]) * 0.25;
-        var lonShift = (bottomRight[1] - topLeft[1]) * 0.25;
+        var lonSpan = RouteNavigation.longitudeSpan(topLeft[1], bottomRight[1]);
+        var lonShift = lonSpan >= 360 ? 0 : lonSpan * 0.25;
         var latOffset = 0.0;
         var lonOffset = 0.0;
         if (direction == WatchUi.SWIPE_UP) {
@@ -2494,8 +2640,8 @@ class StandaloneMapView extends WatchUi.MapView {
         } else if (direction == WatchUi.SWIPE_RIGHT) {
             lonOffset = lonShift;
         }
-        mapTopLeft = new Position.Location({:latitude => topLeft[0] + latOffset, :longitude => topLeft[1] + lonOffset, :format => :degrees});
-        mapBottomRight = new Position.Location({:latitude => bottomRight[0] + latOffset, :longitude => bottomRight[1] + lonOffset, :format => :degrees});
+        mapTopLeft = new Position.Location({:latitude => topLeft[0] + latOffset, :longitude => RouteNavigation.wrapLongitude(topLeft[1] + lonOffset), :format => :degrees});
+        mapBottomRight = new Position.Location({:latitude => bottomRight[0] + latOffset, :longitude => RouteNavigation.wrapLongitude(bottomRight[1] + lonOffset), :format => :degrees});
         applyMapVisibleArea();
         WatchUi.requestUpdate();
     }
@@ -2516,9 +2662,10 @@ class StandaloneMapView extends WatchUi.MapView {
         var topLeft = mapTopLeft.toDegrees();
         var bottomRight = mapBottomRight.toDegrees();
         var latOffset = (topLeft[0] - bottomRight[0]) * deltaY / screenHeight;
-        var lonOffset = -(bottomRight[1] - topLeft[1]) * deltaX / screenWidth;
-        mapTopLeft = new Position.Location({:latitude => topLeft[0] + latOffset, :longitude => topLeft[1] + lonOffset, :format => :degrees});
-        mapBottomRight = new Position.Location({:latitude => bottomRight[0] + latOffset, :longitude => bottomRight[1] + lonOffset, :format => :degrees});
+        var lonSpan = RouteNavigation.longitudeSpan(topLeft[1], bottomRight[1]);
+        var lonOffset = lonSpan >= 360 ? 0 : -lonSpan * deltaX / screenWidth;
+        mapTopLeft = new Position.Location({:latitude => topLeft[0] + latOffset, :longitude => RouteNavigation.wrapLongitude(topLeft[1] + lonOffset), :format => :degrees});
+        mapBottomRight = new Position.Location({:latitude => bottomRight[0] + latOffset, :longitude => RouteNavigation.wrapLongitude(bottomRight[1] + lonOffset), :format => :degrees});
         applyMapVisibleArea();
         WatchUi.requestUpdate();
     }
@@ -2709,7 +2856,7 @@ class StandaloneMapDelegate extends WatchUi.InputDelegate {
             return true;
         }
         view.dropAtScreen(coordinates[0], coordinates[1]);
-        view.setMapMode(WatchUi.MAP_MODE_PREVIEW);
+        view.setPreviewMode();
         return true;
     }
 

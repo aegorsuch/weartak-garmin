@@ -3,24 +3,29 @@ import Toybox.Lang;
 import Toybox.Position;
 import Toybox.WatchUi;
 
+(:extendedCode)
 function pickerTargetExists(map as StandaloneMapView, id as String) as Boolean {
     return map.routeStore.route(id) != null || map.pointLocations.hasKey(id) || map.incomingDetails.hasKey(id);
 }
 
+(:extendedCode)
 function pickerTargetActive(map as StandaloneMapView, id as String) as Boolean {
     return id.equals(map.followingRouteId) || map.isBloodhoundTarget(id);
 }
 
+(:extendedCode)
 function pickerDistance(meters) as String {
     return meters < 1000 ? meters.toNumber().toString() + " m" : (meters / 1000.0).format("%.1f") + " km";
 }
 
+(:extendedCode)
 function pickerTargetTitle(map as StandaloneMapView, id as String) as String {
     var route = map.routeStore.route(id);
     if (route != null) { return route.get("name") as String; }
     return map.incomingDetails.hasKey(id) ? map.incomingPointTitle(id) : map.getPointText(id, "title");
 }
 
+(:extendedCode)
 function pickerTargetKind(map as StandaloneMapView, id as String) as Symbol {
     if (map.routeStore.route(id) != null) { return :route; }
     var details = map.incomingDetails.get(id);
@@ -29,6 +34,7 @@ function pickerTargetKind(map as StandaloneMapView, id as String) as Symbol {
     return details.get("isPoint") == true ? :point : :contact;
 }
 
+(:extendedCode)
 function pickerTargetSubtitle(map as StandaloneMapView, id as String) as String {
     var route = map.routeStore.route(id);
     if (route != null) {
@@ -53,6 +59,7 @@ function pickerTargetSubtitle(map as StandaloneMapView, id as String) as String 
         + pickerDistance(RouteNavigation.distance(map.currentPosition, location));
 }
 
+(:extendedCode)
 class PickerTypeGlyph extends WatchUi.Drawable {
     var kind as Symbol;
     var active as Boolean;
@@ -79,20 +86,26 @@ class PickerTypeGlyph extends WatchUi.Drawable {
     }
 }
 
+(:extendedCode)
 function addPickerTarget(menu as WatchUi.Menu2, map as StandaloneMapView, id as String) as Void {
     menu.addItem(new WatchUi.IconMenuItem(pickerTargetTitle(map, id), pickerTargetSubtitle(map, id), id,
         new PickerTypeGlyph(pickerTargetKind(map, id), pickerTargetActive(map, id)), null));
 }
 
+(:extendedCode)
 function addPickerAction(menu as WatchUi.Menu2, label as String, subLabel, id as Symbol, icon) as Void {
     menu.addItem(new WatchUi.IconMenuItem(label, subLabel, id, WatchUi.loadResource(icon), null));
 }
 
+(:extendedCode)
 function buildPickerTargetActions(map as StandaloneMapView, id as String) as WatchUi.Menu2 {
     var menu = createMenu(pickerTargetTitle(map, id));
     var located = map.routeStore.route(id) != null || map.pointLocations.hasKey(id);
     var reason = located ? null : WatchUi.loadResource(Rez.Strings.TextLocationUnavailable);
-    addPickerAction(menu, WatchUi.loadResource(Rez.Strings.PickerShowOnMap), reason, :showOnMap, Rez.Drawables.PickerCrosshairIcon);
+    if (platformMapAvailable()) {
+        addPickerAction(menu, WatchUi.loadResource(Rez.Strings.PickerShowOnMap), reason, :showOnMap,
+            Rez.Drawables.PickerCrosshairIcon);
+    }
     addPickerAction(menu, WatchUi.loadResource(pickerTargetActive(map, id) ? Rez.Strings.TextStopBloodhound : Rez.Strings.TextBloodhound),
         reason, :track, pickerTargetActive(map, id) ? Rez.Drawables.PickerStopIcon : Rez.Drawables.PickerHoundIcon);
     addMenuEntry(menu, WatchUi.loadResource(Rez.Strings.PickerDetails), pickerTargetSubtitle(map, id), :details);
@@ -101,9 +114,12 @@ function buildPickerTargetActions(map as StandaloneMapView, id as String) as Wat
 }
 
 // Keep action effects testable without pushing simulator views.
+(:extendedCode)
 function applyPickerTargetAction(map as StandaloneMapView, id as String, action as Symbol) as Boolean {
     if (!pickerTargetExists(map, id)) { map.routeUnavailable(); return false; }
-    if (action == :showOnMap) { return map.focusBloodhoundItem(id); }
+    if (action == :showOnMap) {
+        return platformMapAvailable() && map.focusBloodhoundItem(id);
+    }
     if (action == :track) {
         if (map.routeStore.route(id) != null) {
             if (!id.equals(map.followingRouteId)) { return false; }
@@ -119,6 +135,7 @@ function applyPickerTargetAction(map as StandaloneMapView, id as String, action 
     return false;
 }
 
+(:extendedCode)
 class PickerTargetActionsDelegate extends WatchUi.Menu2InputDelegate {
     var map as StandaloneMapView;
     var targetId as String;
@@ -136,7 +153,7 @@ class PickerTargetActionsDelegate extends WatchUi.Menu2InputDelegate {
             map.showRouteFollow(targetId);
         } else if (action instanceof Symbol && applyPickerTargetAction(map, targetId, action)) {
             if (action == :showOnMap) {
-                WatchUi.pushView(map, new StandaloneMapDelegate(map, false, map.application), WatchUi.SLIDE_LEFT);
+                WatchUi.pushView(map, newPlatformMapDelegate(map, false, map.application), WatchUi.SLIDE_LEFT);
             } else if (pickerTargetActive(map, targetId)) {
                 WatchUi.switchToView(new BloodhoundCompassView(map.application), new SensorViewDelegate(), WatchUi.SLIDE_LEFT);
             } else {

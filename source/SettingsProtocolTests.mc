@@ -18,6 +18,7 @@ class TestSettingsProtocolClient extends TakClient {
     }
 
     function startRelayRuntime() as Void {}
+    function phoneRelayAvailable() as Boolean { return true; }
     function loadOfflineValue(key as String) { return null; }
     function saveOfflineValue(key as String, value) as Boolean { return true; }
 

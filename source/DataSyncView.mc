@@ -1,6 +1,7 @@
 import Toybox.Lang;
 import Toybox.WatchUi;
 
+(:extendedCode)
 function openDataSync(app as StandaloneApp) as Void {
     var client = app.getTakClient().dataSync;
     client.cancel();
@@ -11,6 +12,7 @@ function openDataSync(app as StandaloneApp) as Void {
     client.refresh();
 }
 
+(:extendedCode)
 class DataSyncMenu extends WatchUi.Menu2 {
     var client as DataSyncClient;
 
@@ -53,6 +55,7 @@ class DataSyncMenu extends WatchUi.Menu2 {
     }
 }
 
+(:extendedCode)
 class DataSyncDelegate extends WatchUi.Menu2InputDelegate {
     var client as DataSyncClient;
 

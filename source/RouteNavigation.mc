@@ -6,6 +6,30 @@ const ROUTE_ARRIVAL_RADIUS_METERS = 20;
 
 // Geometry only: indices always refer to the original, unfiltered vertex array.
 module RouteNavigation {
+    function longitudeSpan(west, east) {
+        var span = east - west;
+        return span < 0 ? span + 360 : span;
+    }
+
+    function wrapLongitude(longitude) {
+        while (longitude < -180) { longitude += 360; }
+        while (longitude > 180) { longitude -= 360; }
+        return longitude;
+    }
+
+    function screenPoint(topLeft, bottomRight, width, height, latitude, longitude) as Array? {
+        if (topLeft == null || bottomRight == null || width <= 0 || height <= 0) { return null; }
+        var left = topLeft.toDegrees();
+        var right = bottomRight.toDegrees();
+        var span = longitudeSpan(left[1], right[1]);
+        if (span == 0 || left[0] == right[0]) { return null; }
+        var delta = longitude - (left[1] + span / 2.0);
+        while (delta < -180) { delta += 360; }
+        while (delta > 180) { delta -= 360; }
+        return [(delta + span / 2.0) / span * width,
+            (left[0] - latitude) / (left[0] - right[0]) * height];
+    }
+
     function location(point as Dictionary) as Position.Location {
         return new Position.Location({:latitude => point.get("lat") as Double,
             :longitude => point.get("lon") as Double, :format => :degrees});

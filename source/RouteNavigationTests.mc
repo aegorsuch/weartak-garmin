@@ -240,8 +240,15 @@ function wholeRouteGpsUpdatesDriveArrivalAndPhoneTargetCancels(logger) as Boolea
     var invalid = RouteFixtures.payload("s", "r", 3);
     (invalid.get("points") as Array)[1].put("lat", 91);
     map.receiveRoute("route", invalid);
-    Test.assertEqual(map.followingRouteId, id);
-    Test.assert(map.isBloodhoundTarget(old));
+    if (routePointLimit() < ROUTE_POINT_LIMIT) {
+        Test.assert(map.followingRouteId == null);
+        Test.assert(!map.isBloodhoundTarget(old));
+        Test.assert(map.startRoute(id, false));
+        old = map.bloodhoundPointId;
+    } else {
+        Test.assertEqual(map.followingRouteId, id);
+        Test.assert(map.isBloodhoundTarget(old));
+    }
     map.updateIncomingCot("phone-point", 1.0, 1.0, "a-f-G", "Phone target", null, null, {});
     Test.assert(map.startBloodhoundFromPhone({"uid" => "phone-point"}));
     Test.assert(map.followingRouteId == null);

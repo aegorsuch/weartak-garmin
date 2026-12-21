@@ -5,6 +5,168 @@ import Toybox.Test;
 import Toybox.WatchUi;
 
 (:test)
+function selfStatusRequiresCurrentCapability(logger) as Boolean {
+    var relay = new TestSelfStatusRelay();
+    relay.applyRelayStatus({"relaySession" => "old", "reliableDelivery" => true, "selfStatus" => 1});
+    relay.flushPointReplies();
+    Test.assertEqual(relay.envelopes.size(), 0);
+    relay.applyRelayStatus({"relaySession" => relay.relaySession, "reliableDelivery" => true});
+    Test.assertEqual(relay.envelopes.size(), 0);
+    relay.applyRelayStatus({"relaySession" => relay.relaySession, "reliableDelivery" => true, "selfStatus" => 1});
+    Test.assertEqual(relay.envelopes.size(), 1);
+    var envelope = relay.envelopes[0];
+    var payload = envelope.get("payload") as Dictionary;
+    Test.assertEqual(envelope.get("msgType"), "self_status");
+    Test.assertEqual(payload.get("session"), "test-session");
+    Test.assertEqual(payload.get("deviceUid"), "watch-1");
+    Test.assertEqual(payload.get("model"), "GARMIN");
+    Test.assertEqual(payload.get("version"), 1);
+    Test.assertEqual(payload.get("seq"), 1);
+    Test.assertEqual((payload.get("ppe") as Dictionary).get("level"), "MOPP 1");
+    relay.clock += 119999;
+    relay.flushPointReplies();
+    Test.assertEqual(relay.envelopes.size(), 1);
+    relay.clock++;
+    relay.flushPointReplies();
+    Test.assertEqual(relay.envelopes.size(), 2);
+    Test.assertEqual((relay.envelopes[1].get("payload") as Dictionary).get("seq"), 2);
+    return true;
+}
+
+(:test)
+function selfStatusRefreshSurvivesInvalidReplyStorage(logger) as Boolean {
+    var relay = new TestSelfStatusRelay();
+    relay.applyRelayStatus({"relaySession" => relay.relaySession, "reliableDelivery" => true, "selfStatus" => 1});
+    Test.assertEqual(relay.envelopes.size(), 1);
+    relay.pointReplies.restoreFailed = true;
+    relay.clock += 120000;
+    relay.flushPointReplies();
+    Test.assertEqual(relay.envelopes.size(), 2);
+    Test.assertEqual((relay.envelopes[1].get("payload") as Dictionary).get("seq"), 2);
+    return true;
+}
+
+(:test)
+function selfStatusDraftPersistenceAndSharing(logger) as Boolean {
+    var relay = new TestSelfStatusRelay();
+    var status = new UserSelfStatus(relay);
+    relay.selfStatusCallback = status.method(:snapshot);
+    Test.assert(status.validTimestamp("2024-02-29T23:59:59Z"));
+    Test.assert(!status.validTimestamp("2023-02-29T23:59:59Z"));
+    Test.assert(!status.validTimestamp("2024-01-01T24:00:00Z"));
+    Test.assert(!status.validNote("bad\nnote"));
+    Test.assert(status.savePpe("MOPP 2"));
+    Test.assert(status.snapshot().get("ppe") == null);
+    Test.assert(!status.savePpe("MOPP 9"));
+    var draft = status.newLaceDraft();
+    Test.assert(!status.saveLace(draft));
+    relay.completeLaceDraft(draft);
+    draft.put("liquid", "YELLOW");
+    draft.put("urgentWia", 2);
+    draft.put("liquidNeeds", "Water");
+    Test.assert(status.saveLace(draft));
+    draft.put("urgentWia", 9);
+    Test.assertEqual(status.lace.get("urgentWia"), 2);
+    Test.assert(status.snapshot().get("lace") == null);
+    Test.assert(status.setEnabled(:ppe, true));
+    Test.assert(status.setEnabled(:lace, true));
+    var snapshot = status.snapshot();
+    Test.assertEqual((snapshot.get("ppe") as Dictionary).get("level"), "MOPP 2");
+    Test.assert((snapshot.get("ppe") as Dictionary).get("savedAt") instanceof String);
+    Test.assertEqual((snapshot.get("lace") as Dictionary).get("urgentWia"), 2);
+    Test.assertEqual((snapshot.get("lace") as Dictionary).get("liquid"), "YELLOW");
+    relay.applyRelayStatus({"relaySession" => relay.relaySession, "reliableDelivery" => true, "selfStatus" => 1});
+    Test.assertEqual(relay.envelopes.size(), 1);
+    var sent = relay.envelopes[0].get("payload") as Dictionary;
+    Test.assertEqual((sent.get("ppe") as Dictionary).get("level"), "MOPP 2");
+    Test.assertEqual((sent.get("lace") as Dictionary).get("urgentWia"), 2);
+    var restored = new UserSelfStatus(relay);
+    Test.assert(restored.ppeEnabled && restored.laceEnabled);
+    Test.assertEqual(restored.lace.get("liquidNeeds"), "Water");
+    relay.storageAvailable = false;
+    Test.assert(!status.savePpe("MOPP 4"));
+    Test.assertEqual(status.ppe.get("level"), "MOPP 2");
+    Test.assert(!status.setEnabled(:lace, false));
+    Test.assert(status.laceEnabled);
+    relay.storageAvailable = true;
+    draft.put("kia", 100);
+    Test.assert(!status.saveLace(draft));
+    Test.assert(status.clear(:lace));
+    Test.assert(status.lace == null && !status.laceEnabled);
+    Test.assert(status.ppeEnabled);
+    Test.assertEqual(relay.envelopes.size(), 2);
+    var cleared = relay.envelopes[1].get("payload") as Dictionary;
+    Test.assert(cleared.get("lace") == null);
+    Test.assertEqual((cleared.get("ppe") as Dictionary).get("level"), "MOPP 2");
+    Test.assertEqual(cleared.get("seq"), 2);
+    Test.assert(status.setEnabled(:ppe, false));
+    Test.assertEqual(relay.envelopes.size(), 3);
+    relay.clock += 120000;
+    relay.flushPointReplies();
+    Test.assertEqual(relay.envelopes.size(), 3);
+    relay.stored.put("userSelfStatus", {"ppeEnabled" => true, "laceEnabled" => false, "ppe" => null});
+    var invalid = new UserSelfStatus(relay);
+    Test.assert(invalid.restoreFailed);
+    Test.assert(!invalid.savePpe("MOPP 0"));
+    return true;
+}
+
+(:test)
+function selfStatusUsesDeviceStorage(logger) as Boolean {
+    Application.Storage.deleteValue("testUserSelfStatus");
+    var relay = new TestStoredSelfStatusRelay();
+    var status = new UserSelfStatus(relay);
+    Test.assert(status.savePpe("None"));
+    var draft = status.newLaceDraft();
+    relay.completeLaceDraft(draft);
+    draft.put("equipmentNotes", "Test");
+    Test.assert(status.saveLace(draft));
+    Test.assert(status.setEnabled(:lace, true));
+    var restored = new UserSelfStatus(relay);
+    Test.assertEqual(restored.ppe.get("level"), "None");
+    Test.assertEqual(restored.lace.get("equipmentNotes"), "Test");
+    Test.assert(restored.laceEnabled && !restored.ppeEnabled);
+    Test.assert(restored.clear(:lace));
+    var cleared = new UserSelfStatus(relay);
+    Test.assert(cleared.lace == null && !cleared.laceEnabled);
+    Application.Storage.deleteValue("testUserSelfStatus");
+    return true;
+}
+
+(:test)
+function selfStatusEditorKeepsDraftSeparate(logger) as Boolean {
+    var app = Application.getApp() as StandaloneApp;
+    var original = app.selfStatus;
+    var relay = new TestSelfStatusRelay();
+    var status = new UserSelfStatus(relay);
+    app.selfStatus = status;
+    var draft = status.newLaceDraft();
+    relay.completeLaceDraft(draft);
+    draft.put("ammo", "RED");
+    Test.assert(status.saveLace(draft));
+    var menu = buildUserStatusMenu(app, :lace);
+    Test.assertEqual(menu.getItem(0).getId(), :editStatus);
+    Test.assertEqual(menu.getItem(1).getId(), :shareStatus);
+    var editor = new UserStatusEditorDelegate(app, :lace, menu.getItem(0));
+    var editorMenu = editor.build();
+    var counts = createMenu("Casualties");
+    addUserStatusCountGroups(counts);
+    Test.assertEqual(counts.getItem(0).getLabel(), "0-9");
+    Test.assertEqual(counts.getItem(0).getId(), 0);
+    Test.assertEqual(counts.getItem(9).getLabel(), "90-99");
+    Test.assertEqual(counts.getItem(9).getId(), 90);
+    Test.assert(counts.getItem(10) == null);
+    Test.assertEqual(editorMenu.getItem(2).getId(), "ammo");
+    Test.assertEqual(editorMenu.getItem(2).getSubLabel(), "RED");
+    editor.draft.put("ammo", "BLACK");
+    Test.assertEqual(status.lace.get("ammo"), "RED");
+    var saved = relay.stored.get("userSelfStatus") as Dictionary;
+    Test.assertEqual((saved.get("lace") as Dictionary).get("ammo"), "RED");
+    app.selfStatus = original;
+    return true;
+}
+
+(:test)
 class TestReliableRelay extends TakClient {
     var clock as Number = 1000;
     var epoch as Number = 100000;
@@ -21,6 +183,7 @@ class TestReliableRelay extends TakClient {
     }
 
     function startRelayRuntime() as Void {}
+    function phoneRelayAvailable() as Boolean { return true; }
     function loadOfflineValue(key as String) { return stored.get(key); }
     function saveOfflineValue(key as String, value) as Boolean {
         if (!storageAvailable) { return false; }
@@ -54,6 +217,37 @@ class TestReliableRelay extends TakClient {
         Test.assertEqual(envelopes.size(), count + 1);
         flushPointReplies();
         Test.assertEqual(envelopes.size(), count + 1);
+    }
+}
+
+(:test)
+class TestSelfStatusRelay extends TestReliableRelay {
+    function initialize() {
+        TestReliableRelay.initialize();
+        pointReplies.replies = [];
+        selfStatusCallback = method(:snapshot);
+    }
+
+    function selfStatusDeviceUid() { return "watch-1"; }
+    function snapshot() { return {"ppe" => {"level" => "MOPP 1", "savedAt" => null}}; }
+    function completeLaceDraft(draft as Dictionary) as Void {
+        var levels = ["liquid", "ammo", "casualty", "equipment"];
+        for (var i = 0; i < levels.size(); i++) { draft.put(levels[i], "GREEN"); }
+        var counts = ["urgentWia", "priorityWia", "routineWia", "kia"];
+        for (var i = 0; i < counts.size(); i++) { draft.put(counts[i], 0); }
+    }
+}
+
+(:test)
+class TestStoredSelfStatusRelay extends TestSelfStatusRelay {
+    function loadOfflineValue(key as String) {
+        return key.equals("userSelfStatus") ? Application.Storage.getValue("testUserSelfStatus")
+            : TestReliableRelay.loadOfflineValue(key);
+    }
+    function saveOfflineValue(key as String, value) as Boolean {
+        if (!key.equals("userSelfStatus")) { return TestReliableRelay.saveOfflineValue(key, value); }
+        Application.Storage.setValue("testUserSelfStatus", value);
+        return true;
     }
 }
 

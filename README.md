@@ -5,6 +5,24 @@ Team Awareness Kit (TAK) operational awareness. It is designed for Garmin
 watches with maps and GPS, currently supporting the fenix 6 Pro family (6 Pro, 6S Pro, 6X Pro), fenix 7X,
 and fenix 8 (47 mm and 51 mm variants).
 
+## LACE and MOPP
+
+Open **Settings > Tool Preferences > Plugins > LACE** or **MOPP**. Edit and
+save a report on the watch, then explicitly enable **Share in phone PLI**.
+Unsaved edits are not shared. LACE supports four status levels, casualty
+counts, and liquid, ammunition, and equipment notes. MOPP is a user-entered
+status, not protective guidance. For a new LACE report, all four levels and
+four casualty counts must be selected before saving.
+
+Sharing requires a compatible ATAK companion with Garmin self-status v1;
+the watch periodically refreshes the saved status while connected. The phone
+removes its contribution when the link ends or the snapshot expires. Handoff
+and TAK-server delivery are not confirmed, and sharing does not work without
+that phone relay. Disabling sharing retains the saved report; clearing removes
+it locally. Physical phone/watch validation is still required.
+Reports are stored in Connect IQ application storage; shared details may be
+visible to the phone and TAK recipients.
+
 ## Project links
 
 - Personal GitHub: https://github.com/aegorsuch/weartak-garmin
@@ -1036,6 +1054,47 @@ Use the simulator for UI and payload checks, then validate relay behavior on a
 physical watch with Garmin Connect and the ATAK plugin. Do not commit generated
 build output or the private `developer_key.der`; both are ignored by Git.
 
+### Windows machine setup
+
+Install Java 17 and the Windows [Connect IQ SDK Manager](https://developer.garmin.com/connect-iq/sdk/).
+Review Garmin's agreement and complete any required sign-in in SDK Manager.
+Install **SDK 9.2.0**, not simply the latest SDK, and the device definitions
+for all nine products in `manifest.xml`: `fenix6`, `fenix6pro`, `fenix6s`,
+`fenix6spro`, `fenix6xpro`, `fenix7x`, `fenix847mm`, `fenix8solar47mm`,
+and `fenix8solar51mm`. Let device and font downloads finish before validation.
+Use an interactive Windows desktop for the simulator.
+
+Set `CONNECTIQ_SDK` to the installed SDK directory containing `bin\monkeyc.bat`
+and put Java 17's `bin` directory on `PATH`. For a default SDK Manager installation:
+
+```powershell
+$sdk = (Get-Content -Raw "$env:APPDATA\Garmin\ConnectIQ\current-sdk.cfg").Trim()
+[Environment]::SetEnvironmentVariable("CONNECTIQ_SDK", $sdk, "User")
+$env:CONNECTIQ_SDK = $sdk
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\Test-WindowsEnvironment.ps1
+```
+
+Reopen terminals and VS Code after changing user environment variables. The
+process-scoped execution-policy option above does not change the machine's
+execution policy. The rerunnable check verifies Java 17, SDK 9.2.0/compiler
+startup, the manifest device files, and localization without reading or
+generating a signing key. Use `-SdkPath` and `-DevicePath` with the script if the
+SDK or device definitions are installed outside their usual locations.
+Passing it is **not** a successful application build or simulator test.
+
+On a replacement machine, securely transfer the **existing** production developer
+key through an approved encrypted channel; do not generate a replacement or
+print its contents. Update the local VS Code `monkeyC.developerKeyPath` to the
+approved key location before building. CLI commands below assume the existing
+key is available as `developer_key.der`; substitute its actual protected path.
+Compilation and simulator tests require a developer key. Do not run the default
+`Invoke-CI.ps1` during a migration that prohibits new keys: its CI mode generates
+a disposable key. Release mode uses the existing identity through the signing
+variables described below. Neither a key-free readiness check nor simulator
+startup validates watch/phone/ATAK integration or release signing.
+
+### Building and testing
+
 Use size optimization and release mode (`-O 3z -r`) for distributable builds,
 particularly on the memory-constrained Fenix 6 Pro family. To compile and run the
 focused point workflow tests with the Connect IQ simulator already running:
@@ -1052,6 +1111,57 @@ IDs directly rather than an eagerly initialized symbol-to-resource dictionary.
 These optimizations preserve the same features and translations for every target.
 The non-Pro Fenix 6 and 6S are not supported: they exceed the 128 KiB watch-app
 memory limit, and Garmin's native `WatchUi.MapView` is unavailable on both.
+
+`monkey-light-test.jungle` and `monkey-instinct-test.jungle` are experimental,
+mapless profiles and are not release profiles. Models without Garmin's native
+map API do not expose a WearTAK map screen or "Show on Map" action; point sharing
+and compass navigation remain available without drawing a substitute map.
+Instinct 3 Solar is not in the release manifest: paged code permits an optimized
+build, but runtime memory under load, button controls, phone delivery, and
+physical-device behavior need validation.
+The Instinct test app has a distinct application ID and label from the release
+app. Phone relay is unavailable in both lightweight test profiles until a
+bounded protocol is implemented on watch and companion; they cannot send PLI
+or share LACE/MOPP through a phone. Experimental bounded-frame validation,
+heartbeat timeout, and user-map application are tested in isolation but are
+not wired to phone delivery. The experimental map adapter rejects alerts,
+deletes, and other unsupported events and stops the session rather than
+acknowledging data it cannot apply.
+An isolated uplink prototype retries one update at a time and includes only
+opted-in saved LACE/MOPP fields, without notes. It is not connected to the watch
+or companion transport; production integration must supply current opt-in and
+position-freshness checks. Its application results do not prove TAK delivery.
+Old-companion isolation depends on app-targeted delivery and is not yet verified
+on physical hardware. Do not install this experimental profile for field use.
+The experimental Instinct profile includes English resources only. On supported
+devices, selected infrequent code is paged; older targets keep it in normal code.
+The experimental profile retains at most three phone-relayed users. It does not
+automatically replace retained users with nearer users after reaching this
+limit. This lower limit reduces pressure in synthetic simulator tests; it does
+not establish safe operation with actual message decoding or hardware.
+The experimental profile retains at most 16 route vertices in total, with at
+most 16 per route. Rejected route updates leave the previous route intact, but
+it may be stale, so tracking that route or one of its vertices stops. Reset
+alone cannot prove that a transfer completed.
+The user and route retention limits do not bound direct users, alerts, or
+incoming message decoding. A legacy companion can send an unsolicited
+50-entity snapshot to the release app ID. The profile remains unsafe for
+operational use. `monkey-instinct-probe.jungle` builds an isolated diagnostic
+app that injects 20 synthetic user updates, rejects a synthetic 64-point route,
+and opens a LACE editor. Run it in
+the simulator without `/t` to use the normal device heap; do not install it on
+a watch. A crash or missing `PROBE COMPLETE` means the probe did not finish, not
+that the app safely supports a particular user count.
+
+With the simulator running and a local developer key:
+
+```powershell
+New-Item -ItemType Directory -Force .\bin | Out-Null
+& "$env:CONNECTIQ_SDK\bin\monkeyc.bat" -f .\monkey-instinct-probe.jungle -d instinct3solar45mm -r -O 3z -o .\bin\instinct-memory-probe.prg -y developer_key.der
+if ($LASTEXITCODE -eq 0) {
+    & "$env:CONNECTIQ_SDK\bin\monkeydo.bat" .\bin\instinct-memory-probe.prg instinct3solar45mm
+}
+```
 
 ## Continuous integration and signed builds
 

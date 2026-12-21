@@ -7,6 +7,7 @@ import Toybox.Time;
 import Toybox.Timer;
 import Toybox.WatchUi;
 
+(:extendedCode)
 class PhoneRelayListener extends Communications.ConnectionListener {
     var client;
     var generation as Number;
@@ -27,6 +28,7 @@ class PhoneRelayListener extends Communications.ConnectionListener {
 }
 
 
+(:extendedCode)
 class PointReplyListener extends Communications.ConnectionListener {
     var client;
     var messageId as String;
@@ -49,6 +51,7 @@ class PointReplyListener extends Communications.ConnectionListener {
 }
 
 // Relays watch input to ATAK; server connectivity, credentials, identity, and PLI stay on the phone.
+(:extendedCode)
 class BloodhoundRelayListener extends Communications.ConnectionListener {
     var client;
     var generation as Number;
@@ -70,6 +73,7 @@ class BloodhoundRelayListener extends Communications.ConnectionListener {
     }
 }
 
+(:extendedCode)
 class TakClient {
     var status as Symbol = :idle;
     var lastResponseCode as Number?  = null;
@@ -108,6 +112,11 @@ class TakClient {
     var pointReplyRetryAt as Number = 0;
     var pointReplyRetryDelay as Number = 5000;
     var userProfileCallback as Method? = null;
+    var selfStatusCallback as Method? = null;
+    var selfStatusSupported as Boolean = false;
+    var selfStatusSequence as Number = 0;
+    var selfStatusSentAt as Number? = null;
+    var selfStatusActive as Boolean = false;
 
     function initialize() {
         dataSync = new DataSyncClient(self);
@@ -135,8 +144,13 @@ class TakClient {
     }
 
     function startRelayRuntime() as Void {
+        if (!phoneRelayAvailable()) { return; }
         outboxTimer.start(method(:flushPointReplies), 5000, true);
         Communications.registerForPhoneAppMessages(method(:onPhoneMessage));
+    }
+
+    function phoneRelayAvailable() as Boolean {
+        return platformPhoneRelayAvailable();
     }
 
     function loadOfflineValue(key as String) {
@@ -203,6 +217,11 @@ class TakClient {
     }
 
     function connect() as Void {
+        if (!phoneRelayAvailable()) {
+            System.println("TAK phone relay unavailable in experimental build");
+            WatchUi.showToast("Phone relay unavailable", null);
+            return;
+        }
         if (status == :connecting || isConnected()) {
             return;
         }
@@ -210,6 +229,10 @@ class TakClient {
         if (incomingUserLifecycleCallback != null) { incomingUserLifecycleCallback.invoke("reset", {}); }
         bloodhoundSync.connectionChanged(false);
         chatGroupsSupported = false;
+        selfStatusSupported = false;
+        selfStatusSequence = 0;
+        selfStatusSentAt = null;
+        selfStatusActive = false;
         relayGeneration++;
         pointReplyAttempt++;
         pointReplyInFlight = null;
@@ -238,6 +261,8 @@ class TakClient {
         relayNegotiating = false;
         status = :idle;
         chatGroupsSupported = false;
+        selfStatusSupported = false;
+        selfStatusSentAt = null;
         bloodhoundSync.connectionChanged(false);
         if (incomingSourceRemovedCallback != null) { incomingSourceRemovedCallback.invoke("phone-relay"); }
         if (incomingUserLifecycleCallback != null) { incomingUserLifecycleCallback.invoke("reset", {}); }
@@ -251,6 +276,7 @@ class TakClient {
         }
         status = :connected;
         transmit("entity_sync_request", {"limit" => MAP_RETAINED_LIMIT, "protocolVersion" => 1, "routeVersion" => 1});
+        sendSelfStatus();
         flushPointReplies();
         notifyStatusChanged();
     }
@@ -266,6 +292,8 @@ class TakClient {
         relayNegotiating = false;
         status = :failed;
         chatGroupsSupported = false;
+        selfStatusSupported = false;
+        selfStatusSentAt = null;
         bloodhoundSync.connectionChanged(false);
         notifyStatusChanged();
         WatchUi.requestUpdate();
@@ -505,6 +533,10 @@ class TakClient {
             dataSync.fail(Rez.Strings.DataSyncTimeout);
         }
         bloodhoundSync.checkTimeouts();
+        if (isConnected() && selfStatusSupported && (selfStatusSentAt == null
+                || (selfStatusActive && relayNow() - selfStatusSentAt >= 120000))) {
+            sendSelfStatus();
+        }
         if (pointReplies.restoreFailed) { return; }
         expirePointReplies();
         var now = relayNow();
@@ -619,6 +651,34 @@ class TakClient {
             System.println("TAK relay out: " + msgType);
         }
         transmitEnvelope({"msgType" => msgType, "payload" => payload}, new PhoneRelayListener(self));
+    }
+
+    function selfStatusDeviceUid() {
+        return System.getDeviceSettings().uniqueIdentifier;
+    }
+
+    function sendSelfStatus() as Void {
+        if (!isConnected() || !selfStatusSupported || selfStatusCallback == null || relaySession.length() == 0) { return; }
+        var uid = selfStatusDeviceUid();
+        if (!(uid instanceof String) || (uid as String).length() == 0) {
+            System.println("TAK self status: watch identity unavailable");
+            return;
+        }
+        var snapshot = selfStatusCallback.invoke();
+        if (!(snapshot instanceof Dictionary)) {
+            System.println("TAK self status: invalid snapshot");
+            return;
+        }
+        selfStatusSequence++;
+        var payload = snapshot as Dictionary;
+        payload.put("version", 1);
+        payload.put("session", relaySession);
+        payload.put("seq", selfStatusSequence);
+        payload.put("deviceUid", uid);
+        payload.put("model", "GARMIN");
+        transmit("self_status", payload);
+        selfStatusActive = payload.get("ppe") != null || payload.get("lace") != null || payload.get("physio") != null;
+        selfStatusSentAt = relayNow();
     }
 
     function onPhoneMessage(message as Communications.PhoneAppMessage) as Void {
@@ -891,10 +951,13 @@ class TakClient {
                 !(payload.get("reliableDelivery") instanceof Boolean)) { return; }
         relayResultRequired = payload.get("reliableDelivery") == true;
         chatGroupsSupported = payload.get("chatGroups") == true;
+        selfStatusSupported = payload.get("selfStatus") instanceof Number && payload.get("selfStatus") == 1;
+        selfStatusSentAt = null;
         bloodhoundSync.relaySession = relaySession;
         bloodhoundSync.connectionChanged(payload.get("bloodhoundVersion") instanceof Number
             && payload.get("bloodhoundVersion") == 1 && payload.get("bloodhoundControl") == true);
         relayNegotiating = false;
+        sendSelfStatus();
         flushPointReplies();
     }
 

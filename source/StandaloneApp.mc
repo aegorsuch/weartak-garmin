@@ -9,6 +9,7 @@ import Toybox.Time;
 import Toybox.Time.Gregorian;
 import Toybox.WatchUi;
 
+(:extendedCode)
 class StandaloneApp extends Application.AppBase {
     var incomingPointMenuItem as WatchUi.MenuItem? = null;
     var incomingPointsMenu as IncomingPointsMenu? = null;
@@ -27,6 +28,7 @@ class StandaloneApp extends Application.AppBase {
     private var view;
     private var takClient;
     private var sitxClient;
+    var selfStatus as UserSelfStatus;
     private var versionTapCount as Number = 0;
     private var devModeEnabled as Boolean = false;
     private var verboseLoggingEnabled as Boolean = false;
@@ -121,6 +123,8 @@ class StandaloneApp extends Application.AppBase {
     function initialize() {
         Application.AppBase.initialize();
         takClient = new TakClient();
+        selfStatus = new UserSelfStatus(takClient);
+        takClient.selfStatusCallback = selfStatus.method(:snapshot);
         sitxClient = new SitxClient();
         takClient.incomingCotCallback = method(:onIncomingCot);
         takClient.incomingRouteCallback = method(:onIncomingRoute);

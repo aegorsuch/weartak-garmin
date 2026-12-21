@@ -74,6 +74,7 @@ function userMapSessionFencesSnapshotsLiveAndRemovals(logger) as Boolean {
 function userMapSnapshotReplacementPreservesOtherSourcesAndPoints(logger) as Boolean {
     var map = new TestMapSelectionView();
     var direct = UserMapFixture.entity("shared", "sitx", "2026-01-01T00:00:00Z");
+    direct.put("link", {"relation" => "p-p", "uid" => "direct-sender"});
     map.updateIncomingCot("shared", 37.0, -76.0, "a-f-G", "DIRECT", "Red", "Medic", direct);
     var relay = new TestUserMapRelay(map);
     UserMapFixture.establishPhoneIdentity(relay);
@@ -86,6 +87,9 @@ function userMapSnapshotReplacementPreservesOtherSourcesAndPoints(logger) as Boo
     Test.assert(map.incomingDetails.hasKey("cot-point"));
     Test.assertEqual((map.incomingDetails.get("cot-shared") as Dictionary).get("callSign"), "DIRECT");
     Test.assertEqual((map.incomingDetails.get("cot-shared") as Dictionary).get("source"), "sitx");
+    Test.assertEqual((map.incomingDetails.get("cot-shared") as Dictionary).get("senderUID"), "direct-sender");
+    Test.assertEqual((map.incomingDetails.get("cot-shared") as Dictionary).get("revision"), "2026-01-01T00:00:00Z");
+    Test.assertEqual((map.incomingDetails.get("cot-shared") as Dictionary).get("isUser"), true);
     relay.receive("entity_remove", {"uid" => "point", "scope" => "phone-relay-users"}, "current");
     Test.assert(map.incomingDetails.hasKey("cot-point"));
     return true;
@@ -100,13 +104,20 @@ function userMapExpiryUsesPayloadDeadlineAndKeepsDirectCopy(logger) as Boolean {
     UserMapFixture.establishPhoneIdentity(relay);
     relay.receive("entity", UserMapFixture.entity("shared", "phone-relay", "2026-01-02T00:00:00Z"), "current");
     var sources = map.userSourceStates.get("shared") as Dictionary;
-    (sources.get("phone-relay") as Dictionary).put("staleDeadline", "2000-01-01T00:00:00Z");
+    var phoneSource = sources.get("phone-relay") as IncomingUserSource;
+    phoneSource.deadline = "2000-01-01T00:00:00Z";
     map.pruneIncomingEntities();
     Test.assertEqual((map.incomingDetails.get("cot-shared") as Dictionary).get("callSign"), "DIRECT");
     var expired = UserMapFixture.entity("expired", "phone-relay", "2026-01-01T00:00:00Z");
     expired.put("stale", "2000-01-01T00:00:00Z");
     relay.receive("entity", expired, "current");
     Test.assert(!map.incomingDetails.hasKey("cot-expired"));
+    var invalid = UserMapFixture.entity("invalid", "phone-relay", "2026-01-01T00:00:00Z");
+    invalid.put("stale", "2099-02-29T00:00:00Z");
+    relay.receive("entity", invalid, "current");
+    Test.assert(!map.incomingDetails.hasKey("cot-invalid"));
+    Test.assert(!map.userDeadlineExpired("2096-02-29T00:00:00.123Z"));
+    Test.assert(map.userDeadlineExpired("2099-01-01T00:00:00.badZ"));
     map.incomingLastSeen.put("cot-shared", 0);
     map.pruneIncomingEntities();
     Test.assert(map.incomingDetails.hasKey("cot-shared"));
@@ -184,16 +195,18 @@ function userMapRemovingUserNeverErasesDroppedPointWithSameUid(logger) as Boolea
 }
 
 (:test)
-function userMapPhoneSourceCapacityIsBoundedAtFifty(logger) as Boolean {
+function userMapPhoneSourceCapacityIsBounded(logger) as Boolean {
     var map = new TestMapSelectionView();
     var relay = new TestUserMapRelay(map);
     UserMapFixture.establishPhoneIdentity(relay);
-    for (var index = 0; index < PHONE_USER_RETAINED_LIMIT + 1; index++) {
+    var limit = phoneUserLimit();
+    for (var index = 0; index < limit + 1; index++) {
         relay.receive("entity", UserMapFixture.entity("remote-" + index.toString(), "phone-relay",
             "2026-01-01T00:00:00Z"), "current");
     }
-    Test.assertEqual(map.phoneRelayUserCount(), PHONE_USER_RETAINED_LIMIT);
-    Test.assertEqual(map.userSourceStates.size(), PHONE_USER_RETAINED_LIMIT);
-    Test.assert(!map.incomingDetails.hasKey("cot-remote-50"));
+    Test.assertEqual(map.phoneRelayUserCount(), limit);
+    Test.assertEqual(map.userSourceStates.size(), limit);
+    Test.assert(!map.incomingDetails.hasKey("cot-remote-" + limit.toString()));
+    Test.assertEqual(map.phoneUserMapIncomplete, limit < PHONE_USER_RETAINED_LIMIT);
     return true;
 }

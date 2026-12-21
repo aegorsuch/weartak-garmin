@@ -242,7 +242,7 @@ function retainedMapEntitiesAndNearestDrawing(logger) as Boolean {
         :latitude => 0.0, :longitude => 0.0, :format => :degrees});
     for (var i = 0; i < 999; i++) {
         map.updateIncomingCot("nearest-" + i, i * 0.00001, 0.0, "a-f-G-U-C",
-            "User", i < 100 ? "Red" : "Blue", null, {});
+            "User", i < 100 ? "Red" : "Blue", null, {"__source" => "sitx"});
     }
     Test.assertEqual(map.incomingIds.size(), 999);
     Test.assertEqual(map.pointLocations.size(), 999);
@@ -273,10 +273,10 @@ function retainedMapEntitiesAndNearestDrawing(logger) as Boolean {
     for (var i = 900; i < 999; i++) {
         Test.assert(map.drawnPointIds.indexOf("cot-nearest-" + i) != -1);
     }
-    map.updateIncomingCot("nearest-0", 0.02, 0.0, "a-f-G-U-C", "Updated", "Red", null, {});
+    map.updateIncomingCot("nearest-0", 0.02, 0.0, "a-f-G-U-C", "Updated", "Red", null, {"__source" => "sitx"});
     Test.assertEqual(map.incomingIds.size(), 999);
     map.bloodhoundPointId = "cot-nearest-0";
-    map.updateIncomingCot("overflow", 0.0, 0.0, "a-f-G-U-C", null, null, null, {});
+    map.updateIncomingCot("overflow", 0.0, 0.0, "a-f-G-U-C", null, null, null, {"__source" => "sitx"});
     Test.assertEqual(map.incomingIds.size(), 999);
     Test.assert(!map.pointLocations.hasKey("cot-nearest-0"));
     Test.assert(map.pointLocations.hasKey("cot-overflow"));
@@ -306,7 +306,7 @@ function retainedMapEntitiesAndNearestDrawing(logger) as Boolean {
         map.updateIncomingCot("near-watch-" + i, 20.0 + i * 0.00001, 0.0, "a-n-G", null, null, null, {});
     }
     map.pointLocations.put("local-test", map.currentPosition);
-    map.markers.put("local-test", new Toybox.WatchUi.MapMarker(map.currentPosition));
+    map.markers.put("local-test", map.newPlatformMarker(map.currentPosition));
     Test.assertEqual(map.markerArray().size(), 99);
     Test.assert(map.drawnPointIds.indexOf("local-test") != -1);
     Test.assert(map.drawnPointIds.indexOf("cot-center") == -1);
@@ -488,7 +488,9 @@ function bloodhoundIncomingPointsMenu(logger) as Boolean {
     map.dismissedIncomingPoints = {};
     var mainMenu = buildMainMenu(app);
     Test.assertEqual(mainMenu.getItem(0).getLabel(), app.text(Rez.Strings.TextBloodhound));
-    var mainMenuIds = [:incomingPoints, :chat, :managePoints, :dropPoint, :sos, :map, :settings];
+    var mainMenuIds = platformMapAvailable()
+        ? [:incomingPoints, :chat, :managePoints, :dropPoint, :sos, :map, :settings]
+        : [:incomingPoints, :chat, :managePoints, :dropPoint, :sos, :settings];
     for (var i = 0; i < mainMenuIds.size(); i++) {
         Test.assertEqual(mainMenu.getItem(i).getId(), mainMenuIds[i]);
     }
