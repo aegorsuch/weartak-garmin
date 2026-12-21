@@ -5,6 +5,7 @@ const MANUAL_ALERT_MAX_SAVED = 20;
 const CHAT_QUICK_REPLY_MAX_LENGTH = 128;
 const VISUAL_CBRN_ALERT = "Visual CBRN Exposure";
 
+(:extendedCode)
 function manualAlertCotType(alertType as String, state as Symbol) as String {
     if (state == :CANCEL) { return "b-a-o-can"; }
     if (alertType.equals("911 Alert")) { return "b-a-o-tbl"; }
@@ -14,6 +15,7 @@ function manualAlertCotType(alertType as String, state as Symbol) as String {
     return "b-a-o";
 }
 
+(:extendedCode)
 function isBuiltInManualAlert(alertType as String) as Boolean {
     var builtIns = ["911 Alert", "Gate Runner", "Geofence Breached", "Gunshot",
         "In Contact", "Injury", "Ring The Bell", "UAS", "Vehicle", VISUAL_CBRN_ALERT];
@@ -23,6 +25,7 @@ function isBuiltInManualAlert(alertType as String) as Boolean {
     return false;
 }
 
+(:extendedCode)
 function manualAlertLabelsEqual(left as String, right as String) as Boolean {
     var a = left.toCharArray();
     var b = right.toCharArray();
@@ -36,6 +39,7 @@ function manualAlertLabelsEqual(left as String, right as String) as Boolean {
     return true;
 }
 
+(:extendedCode)
 function normalizeCustomManualAlert(value as String) as String? {
     var characters = value.toCharArray();
     var normalized = "";
@@ -58,6 +62,7 @@ function normalizeCustomManualAlert(value as String) as String? {
     return units == 0 ? null : normalized;
 }
 
+(:extendedCode)
 function normalizeSingleLineValue(value as String, maxLength as Number) as String? {
     var start = 0;
     var end = value.length();
@@ -77,6 +82,7 @@ function normalizeSingleLineValue(value as String, maxLength as Number) as Strin
     return normalized;
 }
 
+(:extendedCode)
 function isBuiltInChatQuickReply(value as String) as Boolean {
     var builtIns = ["Rgr", "Neg", "ObjS", "nPos"];
     for (var index = 0; index < builtIns.size(); index++) {

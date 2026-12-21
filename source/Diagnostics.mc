@@ -35,6 +35,7 @@ module Diagnostics {
     function record(code as Number) as Void {
         if (journal.enabled) { journal.record(code, Time.now().value()); }
     }
+    (:extendedCode)
     class DiagnosticJournal {
         const CAPACITY = 32;
         const PERIOD = 60;
