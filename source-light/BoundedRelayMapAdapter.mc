@@ -39,11 +39,11 @@ class BoundedRelayMapAdapter {
         var sources = map.userSourceStates.get(uid);
         var previous = sources instanceof Dictionary ? sources.get("phone-relay") : null;
         var revision = incomingPointRevision(data);
-        if (previous instanceof IncomingUserSource
+        if (previous instanceof RouteNavigation.IncomingUserSource
                 && map.compareIncomingRevision(revision, previous.revision) < 0) { return false; }
-        if (previous == null && (map.phoneRelayUserCount() >= phoneUserLimit()
-                || (sources == null && map.userSourceStates.size() >= phoneUserLimit())
-                || (marker == null && map.incomingIds.size() >= phoneUserLimit()))) { return false; }
+        if (previous == null && (map.phoneRelayUserCount() >= RouteNavigation.phoneUserLimit()
+                || (sources == null && map.userSourceStates.size() >= RouteNavigation.phoneUserLimit())
+                || (marker == null && map.incomingIds.size() >= RouteNavigation.phoneUserLimit()))) { return false; }
         var metadata = {"__source" => "phone-relay", "isUser" => true, "isPoint" => false, "stale" => stale};
         if (data.hasKey("time")) { metadata.put("time", data.get("time")); }
         var callSign = data.get("callSign");
@@ -51,7 +51,7 @@ class BoundedRelayMapAdapter {
             callSign instanceof String ? callSign : null, null, null, metadata);
         sources = map.userSourceStates.get(uid);
         var stored = sources instanceof Dictionary ? sources.get("phone-relay") : null;
-        return stored instanceof IncomingUserSource
+        return stored instanceof RouteNavigation.IncomingUserSource
             && stored.latitude == data.get("lat") && stored.longitude == data.get("lon")
             && stored.deadline.equals(stale) && stored.revision.equals(revision);
     }

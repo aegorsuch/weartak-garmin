@@ -4,7 +4,7 @@ import Toybox.Test;
 (:test)
 function boundedStatusSharesOnlyOptedInSavedValues(logger) as Boolean {
     var relay = new TestSelfStatusRelay();
-    var status = new UserSelfStatus(relay);
+    var status = new UserStatus.UserSelfStatus(relay);
     Test.assertEqual(boundedRelayStatusPayload(status).get("sharing"), false);
     Test.assert(status.savePpe("MOPP 2"));
     var draft = status.newLaceDraft();
@@ -44,7 +44,7 @@ function boundedStatusSharesOnlyOptedInSavedValues(logger) as Boolean {
 function boundedStatusRejectsInvalidSavedState(logger) as Boolean {
     var relay = new TestSelfStatusRelay();
     relay.stored.put("userSelfStatus", {"ppeEnabled" => true, "laceEnabled" => false, "ppe" => null});
-    var status = new UserSelfStatus(relay);
+    var status = new UserStatus.UserSelfStatus(relay);
     Test.assert(status.restoreFailed);
     Test.assert(boundedRelayStatusPayload(status) == null);
     return true;

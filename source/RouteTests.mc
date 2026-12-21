@@ -20,8 +20,8 @@ class RouteFixtures {
 (:test)
 function routeAtomicValidationAndCapacity(logger) as Boolean {
     var store = new RouteStore();
-    var perRouteLimit = routePointLimit();
-    var totalLimit = routeTotalPointLimit();
+    var perRouteLimit = RouteNavigation.routePointLimit();
+    var totalLimit = RouteNavigation.routeTotalPointLimit();
     Test.assert(store.receive("route", RouteFixtures.payload("server", "one", perRouteLimit)));
     var remaining = totalLimit - perRouteLimit;
     if (remaining >= 2) {

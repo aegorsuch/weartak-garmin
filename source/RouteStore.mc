@@ -32,15 +32,15 @@ class RouteStore {
                 || !validOptional(payload, "senderUid", 128)
                 || !validOptional(payload, "method", 32)) { return fail("Invalid route metadata"); }
         var points = payload.get("points");
-        if (!(points instanceof Array) || points.size() < 2 || points.size() > routePointLimit()) {
-            return fail("Route must contain 2 to " + routePointLimit().toString() + " points");
+        if (!(points instanceof Array) || points.size() < 2 || points.size() > RouteNavigation.routePointLimit()) {
+            return fail("Route must contain 2 to " + RouteNavigation.routePointLimit().toString() + " points");
         }
         var total = points.size();
         for (var i = 0; i < routes.size(); i++) {
             if (routes[i] != previous) { total += (routes[i].get("points") as Array).size(); }
         }
-        if ((previous == null && routes.size() >= ROUTE_LIMIT) || total > routeTotalPointLimit()) {
-            return fail("Route capacity reached (8 routes / " + routeTotalPointLimit().toString() + " points)");
+        if ((previous == null && routes.size() >= ROUTE_LIMIT) || total > RouteNavigation.routeTotalPointLimit()) {
+            return fail("Route capacity reached (8 routes / " + RouteNavigation.routeTotalPointLimit().toString() + " points)");
         }
         var normalized = [];
         for (var i = 0; i < points.size(); i++) {

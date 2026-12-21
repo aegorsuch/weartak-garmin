@@ -195,6 +195,7 @@ function incomingPointStaleDeadline(metadata as Dictionary) as String {
     return "";
 }
 
+module RouteNavigation {
 (:extendedCode)
 function validCotUtcTimestamp(value) as Boolean {
     if (!(value instanceof String) || value.length() < 20 || value.length() > 40
@@ -226,6 +227,7 @@ function validCotUtcTimestamp(value) as Boolean {
     var maximum = days[month - 1];
     if (month == 2 && year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)) { maximum++; }
     return day <= maximum;
+}
 }
 
 function incomingPointCategory(cotType as String, metadata as Dictionary) as String {

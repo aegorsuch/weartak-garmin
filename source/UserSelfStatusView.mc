@@ -1,6 +1,13 @@
 import Toybox.Lang;
 import Toybox.WatchUi;
 
+module UserStatus {
+
+(:extendedCode)
+function toolToggleLabel(enabled as Boolean) as String {
+    return enabled ? "On" : "Off";
+}
+
 (:extendedCode)
 function buildUserStatusMenu(app as StandaloneApp, kind as Symbol) as WatchUi.Menu2 {
     var status = app.selfStatus;
@@ -237,4 +244,6 @@ class UserStatusTextDelegate extends WatchUi.TextPickerDelegate {
         return true;
     }
     function onCancel() as Boolean { return true; }
+}
+
 }

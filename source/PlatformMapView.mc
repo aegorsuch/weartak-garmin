@@ -1,6 +1,8 @@
 import Toybox.Lang;
 import Toybox.WatchUi;
 
+module RouteNavigation {
+
 (:nativeMap)
 function newPlatformMapDelegate(map, showMainMenuOnBack as Boolean, app as StandaloneApp) {
     return new StandaloneMapDelegate(map, showMainMenuOnBack, app);
@@ -40,4 +42,6 @@ class PlatformMapView extends WatchUi.MapView {
     function newPlatformMarker(location) {
         return new WatchUi.MapMarker(location);
     }
+}
+
 }

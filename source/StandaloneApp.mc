@@ -30,7 +30,7 @@ class StandaloneApp extends Application.AppBase {
     private var view;
     private var takClient;
     private var sitxClient;
-    var selfStatus as UserSelfStatus;
+    var selfStatus as UserStatus.UserSelfStatus;
     private var versionTapCount as Number = 0;
     private var devModeEnabled as Boolean = false;
     private var networkPreferencesLocked as Boolean = false;
@@ -137,7 +137,7 @@ class StandaloneApp extends Application.AppBase {
         Application.AppBase.initialize();
         Diagnostics.journal.restore(Time.now().value());
         takClient = new TakClient();
-        selfStatus = new UserSelfStatus(takClient);
+        selfStatus = new UserStatus.UserSelfStatus(takClient);
         sitxClient = new SitxClient();
         takClient.incomingCotCallback = method(:onIncomingCot);
         takClient.incomingRouteCallback = method(:onIncomingRoute);

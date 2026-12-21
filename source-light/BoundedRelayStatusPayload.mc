@@ -2,7 +2,7 @@ import Toybox.Lang;
 import Toybox.System;
 
 (:extendedCode)
-function boundedRelayStatusPayload(status as UserSelfStatus) as Dictionary? {
+function boundedRelayStatusPayload(status as UserStatus.UserSelfStatus) as Dictionary? {
     if (status.restoreFailed) {
         System.println("TAK bounded relay: saved status unavailable");
         return null;
@@ -30,7 +30,7 @@ function boundedRelayStatusPayload(status as UserSelfStatus) as Dictionary? {
 }
 
 (:extendedCode)
-function boundedRelayStatusAuthorized(payload as Dictionary, status as UserSelfStatus) as Boolean {
+function boundedRelayStatusAuthorized(payload as Dictionary, status as UserStatus.UserSelfStatus) as Boolean {
     var current = boundedRelayStatusPayload(status);
     return current != null && boundedRelayStatusValuesEqual(current, payload);
 }

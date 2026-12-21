@@ -3,6 +3,8 @@ import Toybox.System;
 import Toybox.Time;
 import Toybox.Time.Gregorian;
 
+module UserStatus {
+
 (:extendedCode)
 class UserSelfStatus {
     var client as TakClient;
@@ -94,7 +96,7 @@ class UserSelfStatus {
     }
 
     function validTimestamp(value) as Boolean {
-        return value instanceof String && value.length() == 20 && validCotUtcTimestamp(value);
+        return value instanceof String && value.length() == 20 && RouteNavigation.validCotUtcTimestamp(value);
     }
 
     function newLaceDraft() as Dictionary {
@@ -150,4 +152,6 @@ class UserSelfStatus {
         return {"ppe" => ppeEnabled && ppe != null ? copy(ppe as Dictionary) : null,
             "lace" => laceEnabled && lace != null ? copy(lace as Dictionary) : null};
     }
+}
+
 }

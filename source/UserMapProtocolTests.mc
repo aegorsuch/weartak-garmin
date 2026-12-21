@@ -106,7 +106,7 @@ function userMapExpiryUsesPayloadDeadlineAndKeepsDirectCopy(logger) as Boolean {
     UserMapFixture.establishPhoneIdentity(relay);
     relay.receive("entity", UserMapFixture.entity("shared", "phone-relay", "2026-01-02T00:00:00Z"), "current");
     var sources = map.userSourceStates.get("shared") as Dictionary;
-    var phoneSource = sources.get("phone-relay") as IncomingUserSource;
+    var phoneSource = sources.get("phone-relay") as RouteNavigation.IncomingUserSource;
     phoneSource.deadline = "2000-01-01T00:00:00Z";
     map.pruneIncomingEntities();
     Test.assertEqual((map.incomingDetails.get("cot-shared") as Dictionary).get("callSign"), "DIRECT");
@@ -201,7 +201,7 @@ function userMapPhoneSourceCapacityIsBounded(logger) as Boolean {
     var map = new TestMapSelectionView();
     var relay = new TestUserMapRelay(map);
     UserMapFixture.establishPhoneIdentity(relay);
-    var limit = phoneUserLimit();
+    var limit = RouteNavigation.phoneUserLimit();
     for (var index = 0; index < limit + 1; index++) {
         relay.receive("entity", UserMapFixture.entity("remote-" + index.toString(), "phone-relay",
             "2026-01-01T00:00:00Z"), "current");
