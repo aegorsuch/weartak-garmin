@@ -153,7 +153,7 @@ function boundedUplinkAcceptsOnlySavedOptedInStatus(logger) as Boolean {
     var capture = new BoundedUplinkCapture();
     var uplink = capture.newUplink(controller);
     var relay = new TestSelfStatusRelay();
-    var status = new UserSelfStatus(relay);
+    var status = new UserStatus.UserSelfStatus(relay);
     Test.assert(status.savePpe("MOPP 1"));
     var draft = status.newLaceDraft();
     relay.completeLaceDraft(draft);

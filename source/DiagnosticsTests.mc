@@ -113,7 +113,7 @@ function diagnosticsNativeMenusSortedAndHooksNeverRecordPayloads(logger) as Bool
     Test.assertEqual(menu.getItem(menu.findItemById(:diagnosticEvents)).getLabel(), "Log Events");
     Test.assertEqual(menu.getItem(menu.findItemById(:diagnostics)).getLabel(), "Device Status");
     Test.assertEqual(menu.getItem(menu.findItemById(:diagnosticsToggle)).getSubLabel(),
-        toolToggleLabel(Diagnostics.journal.enabled));
+        UserStatus.toolToggleLabel(Diagnostics.journal.enabled));
     Test.assertEqual(Diagnostics.buildEventsMenu(new DiagnosticJournalFixture()).getItem(0).getSubLabel(),
         "Logging is opt-in");
     var previous = Diagnostics.journal;

@@ -138,7 +138,7 @@ function buildPickerTargetActions(map as StandaloneMapView, id as String) as Wat
     var menu = createMenu(pickerTargetTitle(map, id));
     var located = map.routeStore.route(id) != null || map.pointLocations.hasKey(id);
     var reason = located ? null : WatchUi.loadResource(Rez.Strings.TextLocationUnavailable);
-    if (platformMapAvailable()) {
+    if (RouteNavigation.platformMapAvailable()) {
         addPickerAction(menu, WatchUi.loadResource(Rez.Strings.PickerShowOnMap), reason, :showOnMap,
             Rez.Drawables.PickerCrosshairIcon);
     }

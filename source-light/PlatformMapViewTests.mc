@@ -18,7 +18,7 @@ class LightMapDrawingCapture {
 
 (:test)
 function lightMapPlotsAndClipsAcrossDateline(logger) as Boolean {
-    var map = new PlatformMapView();
+    var map = new RouteNavigation.PlatformMapView();
     map.setScreenVisibleArea(5, 10, 200, 200);
     map.setMapVisibleArea(new Position.Location({:latitude => 10.0, :longitude => 170.0, :format => :degrees}),
         new Position.Location({:latitude => 0.0, :longitude => -170.0, :format => :degrees}));
@@ -78,18 +78,18 @@ class LightMapRelay extends TakClient {
 (:test)
 function lightMapButtonsProvideZoomAndActions(logger) as Boolean {
     var view = new LightMapZoomCapture();
-    var delegate = new ButtonMapDelegate(view, false, Application.getApp() as StandaloneApp);
+    var delegate = new RouteNavigation.ButtonMapDelegate(view, false, Application.getApp() as StandaloneApp);
     Test.assert(delegate.onKey(new LightMapKey(WatchUi.KEY_UP)));
     Test.assert(delegate.onKey(new LightMapKey(WatchUi.KEY_DOWN)));
     Test.assertEqual(view.scales.size(), 2);
     Test.assertEqual(view.scales[0], 0.5);
     Test.assertEqual(view.scales[1], 2.0);
-    var menu = buildButtonMapMenu();
+    var menu = RouteNavigation.buildButtonMapMenu();
     Test.assert(menu.findItemById(:panUp) >= 0);
     Test.assert(menu.findItemById(:selectCenter) >= 0);
     Test.assert(menu.findItemById(:dropCenter) >= 0);
     Test.assert(menu.findItemById(:layers) >= 0);
-    var actions = new ButtonMapMenuDelegate(view, Application.getApp() as StandaloneApp);
+    var actions = new RouteNavigation.ButtonMapMenuDelegate(view, Application.getApp() as StandaloneApp);
     actions.perform(:panLeft);
     Test.assertEqual(view.panDirection, WatchUi.SWIPE_LEFT);
     actions.perform(:selectCenter);
@@ -106,7 +106,7 @@ function lightMapButtonsProvideZoomAndActions(logger) as Boolean {
 function lightAppHidesMapAndLoadsStatusEditor(logger) as Boolean {
     var app = Application.getApp() as StandaloneApp;
     var map = app.getMapView();
-    Test.assert(!platformMapAvailable());
+    Test.assert(!RouteNavigation.platformMapAvailable());
     Test.assert(buildMainMenu(app).findItemById(:map) < 0);
     map.pointLocations.put("light-test-marker", RouteNavigation.location({"lat" => 38.0, "lon" => -77.0}));
     map.pointDetails.put("light-test-marker", {"title" => "Test marker", "type" => :friendly});
@@ -114,11 +114,11 @@ function lightAppHidesMapAndLoadsStatusEditor(logger) as Boolean {
     Test.assert(actions.findItemById(:showOnMap) < 0);
     Test.assert(actions.findItemById(:track) >= 0);
     Test.assert(!applyPickerTargetAction(map, "light-test-marker", :showOnMap));
-    var statusMenu = buildUserStatusMenu(app, :lace);
-    var editor = new UserStatusEditorDelegate(app, :lace, statusMenu.getItem(0));
+    var statusMenu = UserStatus.buildUserStatusMenu(app, :lace);
+    var editor = new UserStatus.UserStatusEditorDelegate(app, :lace, statusMenu.getItem(0));
     var editorMenu = editor.build();
     var groups = createMenu("Urgent WIA");
-    addUserStatusCountGroups(groups);
+    UserStatus.addUserStatusCountGroups(groups);
     var counts = createMenu("Urgent WIA");
     addProfileNumberValues(counts, 90, 99, 1);
     Test.assertEqual(editorMenu.getItem(0).getId(), "liquid");
@@ -139,7 +139,7 @@ function lightPhoneRelayStaysUnavailable(logger) as Boolean {
     var menu = buildTakRelayMenu(app);
     Test.assertEqual(menu.getItem(menu.findItemById(:atakRelayToggle)).getSubLabel(), "Unavailable");
     Test.assertEqual(menu.getItem(menu.findItemById(:wearTakCompanionRelay)).getSubLabel(), "Unavailable");
-    var statusMenu = buildUserStatusMenu(app, :lace);
+    var statusMenu = UserStatus.buildUserStatusMenu(app, :lace);
     Test.assertEqual(statusMenu.getItem(statusMenu.findItemById(:statusInfo)).getSubLabel(), "Unavailable");
     return true;
 }
@@ -156,7 +156,7 @@ function lightAppReceivesUserPositions(logger) as Boolean {
         map.updateIncomingCot("light-test-" + i.toString(), 38.0, -77.0,
             "a-f-G-U-C", "User " + i.toString(), "Blue", null, {"isUser" => true});
     }
-    Test.assertEqual(map.phoneRelayUserCount(), phoneUserLimit());
+    Test.assertEqual(map.phoneRelayUserCount(), RouteNavigation.phoneUserLimit());
     Test.assert(map.phoneUserMapIncomplete);
     Test.assertEqual(relay.syncRequests, 0);
     map.updateIncomingCot("light-legacy", 38.0, -77.0,
@@ -165,12 +165,12 @@ function lightAppReceivesUserPositions(logger) as Boolean {
     map.updateIncomingCot("light-test-0", 39.0, -77.0,
         "a-f-G-U-C", "Updated", "Blue", null, {"isUser" => true});
     var sources = map.userSourceStates.get("light-test-0") as Dictionary;
-    Test.assertEqual((sources.get("phone-relay") as IncomingUserSource).latitude, 39.0);
+    Test.assertEqual((sources.get("phone-relay") as RouteNavigation.IncomingUserSource).latitude, 39.0);
     map.updateIncomingCot("light-direct", 38.0, -77.0,
         "a-f-G-U-C", "Direct", "Blue", null, {"isUser" => true, "__source" => "sitx"});
     Test.assert(map.incomingDetails.hasKey("cot-light-direct"));
     var capture = new LightMapDrawingCapture();
-    drawPhoneUserLimitWarning(capture, 176, 176, map.phoneUserMapIncomplete);
+    RouteNavigation.drawPhoneUserLimitWarning(capture, 176, 176, map.phoneUserMapIncomplete);
     Test.assertEqual(capture.labels[0][2], "MAP INCOMPLETE");
     System.println("TAK light app simulator memory after 20 user updates: " + System.getSystemStats().usedMemory.toString());
     map.applyPhoneUserLifecycle("snapshot", {"entities" => [], "excludedUids" =>

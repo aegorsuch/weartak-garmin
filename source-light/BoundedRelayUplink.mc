@@ -145,7 +145,7 @@ class BoundedRelayUplink {
             var lon = data.get("lon");
             return data.size() == 5 && validator.coordinate(lat, 90) && validator.coordinate(lon, 180)
                 && !(lat == 0 && lon == 0) && validator.validText(data.get("callSign"), 64)
-                && validCotUtcTimestamp(data.get("time"));
+                && RouteNavigation.validCotUtcTimestamp(data.get("time"));
         }
         if (data.size() != 3 || !data.hasKey("ppe") || !data.hasKey("lace")) { return false; }
         var ppe = data.get("ppe");
@@ -154,9 +154,9 @@ class BoundedRelayUplink {
         if (ppe != null && (!(ppe instanceof Dictionary) || ppe.size() != 2
                 || !(ppe.get("level") instanceof String)
                 || ["None", "MOPP 0", "MOPP 1", "MOPP 2", "MOPP 3", "MOPP 4"].indexOf(ppe.get("level")) < 0
-                || !validCotUtcTimestamp(ppe.get("savedAt")))) { return false; }
+                || !RouteNavigation.validCotUtcTimestamp(ppe.get("savedAt")))) { return false; }
         if (lace == null) { return true; }
-        if (!(lace instanceof Dictionary) || lace.size() != 9 || !validCotUtcTimestamp(lace.get("savedAt"))) {
+        if (!(lace instanceof Dictionary) || lace.size() != 9 || !RouteNavigation.validCotUtcTimestamp(lace.get("savedAt"))) {
             return false;
         }
         var levels = ["liquid", "ammo", "casualty", "equipment"];

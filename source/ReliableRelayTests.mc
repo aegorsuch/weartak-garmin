@@ -7,7 +7,7 @@ import Toybox.WatchUi;
 (:test)
 function selfStatusDraftPersistenceAndSharing(logger) as Boolean {
     var relay = new TestUserStatusRelay();
-    var status = new UserSelfStatus(relay);
+    var status = new UserStatus.UserSelfStatus(relay);
     Test.assert(status.validTimestamp("2024-02-29T23:59:59Z"));
     Test.assert(!status.validTimestamp("2023-02-29T23:59:59Z"));
     Test.assert(!status.validTimestamp("2024-01-01T24:00:00Z"));
@@ -36,7 +36,7 @@ function selfStatusDraftPersistenceAndSharing(logger) as Boolean {
     Test.assertEqual(relay.envelopes.size(), 1);
     var sent = relay.envelopes[0].get("payload") as Dictionary;
     Test.assertEqual((sent.get("lace") as Dictionary).get("urgentWia"), 2);
-    var restored = new UserSelfStatus(relay);
+    var restored = new UserStatus.UserSelfStatus(relay);
     Test.assert(restored.ppeEnabled && restored.laceEnabled);
     Test.assertEqual(restored.lace.get("liquidNeeds"), "Water");
     relay.storageAvailable = false;
@@ -60,7 +60,7 @@ function selfStatusDraftPersistenceAndSharing(logger) as Boolean {
     relay.flushPointReplies();
     Test.assertEqual(relay.envelopes.size(), 3);
     relay.stored.put("userSelfStatus", {"ppeEnabled" => true, "laceEnabled" => false, "ppe" => null});
-    var invalid = new UserSelfStatus(relay);
+    var invalid = new UserStatus.UserSelfStatus(relay);
     Test.assert(invalid.restoreFailed);
     Test.assert(!invalid.savePpe("MOPP 0"));
     return true;
@@ -70,19 +70,19 @@ function selfStatusDraftPersistenceAndSharing(logger) as Boolean {
 function selfStatusUsesDeviceStorage(logger) as Boolean {
     Application.Storage.deleteValue("testUserSelfStatus");
     var relay = new TestStoredUserStatusRelay();
-    var status = new UserSelfStatus(relay);
+    var status = new UserStatus.UserSelfStatus(relay);
     Test.assert(status.savePpe("None"));
     var draft = status.newLaceDraft();
     relay.completeLaceDraft(draft);
     draft.put("equipmentNotes", "Test");
     Test.assert(status.saveLace(draft));
     Test.assert(status.setEnabled(:lace, true));
-    var restored = new UserSelfStatus(relay);
+    var restored = new UserStatus.UserSelfStatus(relay);
     Test.assertEqual(restored.ppe.get("level"), "None");
     Test.assertEqual(restored.lace.get("equipmentNotes"), "Test");
     Test.assert(restored.laceEnabled && !restored.ppeEnabled);
     Test.assert(restored.clear(:lace));
-    var cleared = new UserSelfStatus(relay);
+    var cleared = new UserStatus.UserSelfStatus(relay);
     Test.assert(cleared.lace == null && !cleared.laceEnabled);
     Application.Storage.deleteValue("testUserSelfStatus");
     return true;
@@ -93,19 +93,19 @@ function selfStatusEditorKeepsDraftSeparate(logger) as Boolean {
     var app = Application.getApp() as StandaloneApp;
     var original = app.selfStatus;
     var relay = new TestUserStatusRelay();
-    var status = new UserSelfStatus(relay);
+    var status = new UserStatus.UserSelfStatus(relay);
     app.selfStatus = status;
     var draft = status.newLaceDraft();
     relay.completeLaceDraft(draft);
     draft.put("ammo", "RED");
     Test.assert(status.saveLace(draft));
-    var menu = buildUserStatusMenu(app, :lace);
+    var menu = UserStatus.buildUserStatusMenu(app, :lace);
     Test.assertEqual(menu.getItem(0).getId(), :editStatus);
     Test.assertEqual(menu.getItem(1).getId(), :shareStatus);
-    var editor = new UserStatusEditorDelegate(app, :lace, menu.getItem(0));
+    var editor = new UserStatus.UserStatusEditorDelegate(app, :lace, menu.getItem(0));
     var editorMenu = editor.build();
     var counts = createMenu("Casualties");
-    addUserStatusCountGroups(counts);
+    UserStatus.addUserStatusCountGroups(counts);
     Test.assertEqual(counts.getItem(0).getLabel(), "0-9");
     Test.assertEqual(counts.getItem(0).getId(), 0);
     Test.assertEqual(counts.getItem(9).getLabel(), "90-99");

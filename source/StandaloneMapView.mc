@@ -10,6 +10,7 @@ import Toybox.Time;
 import Toybox.Timer;
 import Toybox.WatchUi;
 
+module RouteNavigation {
 class IncomingUserSource {
     var latitude;
     var longitude;
@@ -35,8 +36,9 @@ class IncomingUserSource {
         source = sourceName;
     }
 }
+}
 
-class StandaloneMapView extends PlatformMapView {
+class StandaloneMapView extends RouteNavigation.PlatformMapView {
     var screenWidth;
     var screenHeight;
     var mapTopLeft;
@@ -211,7 +213,7 @@ class StandaloneMapView extends PlatformMapView {
         if (!routeStore.receive(kind, payload)) {
             System.println("TAK route rejected: " + routeStore.error);
             routeDataIncomplete = true;
-            if (routePointLimit() < ROUTE_POINT_LIMIT && kind.equals("route")) {
+            if (RouteNavigation.routePointLimit() < ROUTE_POINT_LIMIT && kind.equals("route")) {
                 var server = payload.get("serverId");
                 var uid = payload.get("uid");
                 if (server instanceof String && uid instanceof String) {
@@ -392,7 +394,7 @@ class StandaloneMapView extends PlatformMapView {
     }
 
     function initialize() {
-        PlatformMapView.initialize();
+        RouteNavigation.PlatformMapView.initialize();
         screenWidth = System.getDeviceSettings().screenWidth;
         screenHeight = System.getDeviceSettings().screenHeight;
         setScreenVisibleArea(0, 0, screenWidth, screenHeight);
@@ -1019,7 +1021,7 @@ class StandaloneMapView extends PlatformMapView {
                 var sources = userSourceStates.get(uid);
                 var previous = sources instanceof Dictionary ? sources.get("phone-relay") : null;
                 var revision = incomingPointRevision(payload);
-                if (previous instanceof IncomingUserSource && revision.length() > 0
+                if (previous instanceof RouteNavigation.IncomingUserSource && revision.length() > 0
                         && compareIncomingRevision(revision, previous.revision) < 0) { return; }
                 removeIncomingUserSource(uid as String, "phone-relay");
             }
@@ -1059,7 +1061,7 @@ class StandaloneMapView extends PlatformMapView {
                     retained.add(entity.get("uid"));
                 }
             }
-            if (phoneUserLimit() < PHONE_USER_RETAINED_LIMIT) {
+            if (RouteNavigation.phoneUserLimit() < PHONE_USER_RETAINED_LIMIT) {
                 phoneUserMapIncomplete = false;
                 if (payload.get("truncated") == true) { markPhoneUserMapIncomplete(); }
             } else if (payload.get("truncated") == true) {
@@ -1095,7 +1097,7 @@ class StandaloneMapView extends PlatformMapView {
         var revision = incomingPointRevision(metadata);
         var sources = userSourceStates.get(uid);
         var previous = sources instanceof Dictionary ? sources.get(source) : null;
-        if (previous instanceof IncomingUserSource
+        if (previous instanceof RouteNavigation.IncomingUserSource
                 && compareIncomingRevision(revision, previous.revision) < 0) { return; }
         if (source.equals("phone-relay") && metadata.get("isUser") == true && !phoneUserIdentityReady) {
             System.println("Phone user update ignored until identity snapshot is available");
@@ -1115,9 +1117,9 @@ class StandaloneMapView extends PlatformMapView {
         if (!isIncomingCoordinateValue(latitude) || !isIncomingCoordinateValue(longitude)
                 || latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) { return; }
         var boundedPhoneUser = source.equals("phone-relay")
-            && (metadata.get("isUser") == true || phoneUserLimit() < PHONE_USER_RETAINED_LIMIT);
-        if (boundedPhoneUser && previous == null && phoneRelayUserCount() >= phoneUserLimit()) {
-            if (phoneUserLimit() < PHONE_USER_RETAINED_LIMIT) {
+            && (metadata.get("isUser") == true || RouteNavigation.phoneUserLimit() < PHONE_USER_RETAINED_LIMIT);
+        if (boundedPhoneUser && previous == null && phoneRelayUserCount() >= RouteNavigation.phoneUserLimit()) {
+            if (RouteNavigation.phoneUserLimit() < PHONE_USER_RETAINED_LIMIT) {
                 markPhoneUserMapIncomplete();
                 return;
             }
@@ -1142,7 +1144,7 @@ class StandaloneMapView extends PlatformMapView {
             sources = {};
             userSourceStates.put(uid, sources);
         }
-        var userSource = new IncomingUserSource(latitude, longitude, cotType, callSign, team, role, source);
+        var userSource = new RouteNavigation.IncomingUserSource(latitude, longitude, cotType, callSign, team, role, source);
         userSource.sender = incomingPointSender(metadata);
         userSource.revision = revision;
         userSource.deadline = stale;
@@ -1198,14 +1200,14 @@ class StandaloneMapView extends PlatformMapView {
         for (var index = 0; index < ids.size(); index++) {
             var sources = userSourceStates.get(ids[index]);
             var record = sources instanceof Dictionary ? sources.get("phone-relay") : null;
-            if (record instanceof IncomingUserSource && record.bounded) { count++; }
+            if (record instanceof RouteNavigation.IncomingUserSource && record.bounded) { count++; }
         }
         return count;
     }
 
     (:extendedCode)
     function userDeadlineExpired(deadline as String) as Boolean {
-        if (!validCotUtcTimestamp(deadline)) { return true; }
+        if (!RouteNavigation.validCotUtcTimestamp(deadline)) { return true; }
         return compareCotTimestamp(deadline, currentCotTimestamp()) <= 0;
     }
 
@@ -1240,7 +1242,7 @@ class StandaloneMapView extends PlatformMapView {
             }
             return;
         }
-        var selectedRecord = selected as IncomingUserSource;
+        var selectedRecord = selected as RouteNavigation.IncomingUserSource;
         // Rebuild only needs the normalized metadata used by updateIncomingCot.
         var metadata = {"__userRebuild" => true, "isUser" => true, "isPoint" => false,
             "__source" => selectedRecord.source, "senderUID" => selectedRecord.sender,
@@ -1798,7 +1800,7 @@ class StandaloneMapView extends PlatformMapView {
             }
             markersDirty = false;
         }
-        PlatformMapView.onUpdate(dc);
+        RouteNavigation.PlatformMapView.onUpdate(dc);
         drawRoutes(dc);
         drawIncomingCircles(dc);
         drawTeamOverlay(dc);
@@ -1815,7 +1817,7 @@ class StandaloneMapView extends PlatformMapView {
         }
         drawBackControl(dc, screenWidth - controlSize - controlMargin, (screenHeight - controlSize) / 2);
         drawBloodhound(dc);
-        drawPhoneUserLimitWarning(dc, screenWidth, screenHeight, phoneUserMapIncomplete || routeDataIncomplete);
+        RouteNavigation.drawPhoneUserLimitWarning(dc, screenWidth, screenHeight, phoneUserMapIncomplete || routeDataIncomplete);
     }
 
     function drawLayersControl(dc) as Void {

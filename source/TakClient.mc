@@ -226,7 +226,7 @@ class TakClient {
     }
 
     function phoneRelayAvailable() as Boolean {
-        return platformPhoneRelayAvailable();
+        return RouteNavigation.platformPhoneRelayAvailable();
     }
 
     function loadOfflineValue(key as String) {

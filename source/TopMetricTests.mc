@@ -314,7 +314,7 @@ function alertConfigurationMenusAlphabetizeAndKeepActions(logger) as Boolean {
     Test.assert(menus[0].findItemById(:immersionAlertsToggle) >= 0);
     Test.assert(menus[0].findItemById(:atmPressureAlerts) >= 0);
     Test.assertEqual(menus[1].getItem(menus[1].findItemById(:physiologicalMonitoring)).getSubLabel(),
-        toolToggleLabel(app.isPhysiologicalMonitoringEnabled()));
+        UserStatus.toolToggleLabel(app.isPhysiologicalMonitoringEnabled()));
     Test.assert(menus[1].findItemById(:physiologicalAlertsToggle) >= 0);
     Test.assert(menus[1].findItemById(:restingHeartRateAlerts) >= 0);
     Test.assert(menus[1].findItemById(:exertionAlerts) >= 0);

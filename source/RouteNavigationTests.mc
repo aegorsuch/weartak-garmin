@@ -321,7 +321,7 @@ function wholeRouteGpsUpdatesDriveArrivalAndPhoneTargetCancels(logger) as Boolea
     var invalid = RouteFixtures.payload("s", "r", 3);
     (invalid.get("points") as Array)[1].put("lat", 91);
     map.receiveRoute("route", invalid);
-    if (routePointLimit() < ROUTE_POINT_LIMIT) {
+    if (RouteNavigation.routePointLimit() < ROUTE_POINT_LIMIT) {
         Test.assert(map.followingRouteId == null);
         Test.assert(!map.isBloodhoundTarget(old));
         Test.assert(map.startRoute(id, false));

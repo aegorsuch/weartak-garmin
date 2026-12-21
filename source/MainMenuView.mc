@@ -92,7 +92,7 @@ function addLabelValueEntry(menu as WatchUi.Menu2, label as String, value as Str
 
 (:extendedCode)
 function addToggleEntry(menu as WatchUi.Menu2, label as String, enabled as Boolean, id as Symbol) as Void {
-    addMenuEntry(menu, label, toolToggleLabel(enabled), id);
+    addMenuEntry(menu, label, UserStatus.toolToggleLabel(enabled), id);
 }
 
 (:extendedCode)
@@ -138,7 +138,7 @@ class MainMenu extends WatchUi.Menu2 {
         addMenuEntry(menu, "Clear 2525D", null, :managePoints);
         addMenuEntry(menu, "Drop 2525D", null, :dropPoint);
         addMenuEntry(menu, manualAlertMenuLabel(app), null, :sos);
-        if (platformMapAvailable()) {
+        if (RouteNavigation.platformMapAvailable()) {
             addMenuEntry(menu, app.text(Rez.Strings.TextMap), null, :map);
         }
         addMenuEntry(menu, "Settings", null, :settings);
@@ -370,7 +370,7 @@ function buildAdminPreferencesMenu(app as StandaloneApp) as WatchUi.Menu2 {
 (:extendedCode)
 function buildDeveloperPreferencesMenu(app as StandaloneApp) as WatchUi.Menu2 {
     var menu = createMenu("Developer Preferences");
-    addMenuEntry(menu, "Logging", toolToggleLabel(Diagnostics.journal.enabled), :diagnosticsToggle);
+    addMenuEntry(menu, "Logging", UserStatus.toolToggleLabel(Diagnostics.journal.enabled), :diagnosticsToggle);
     addMenuEntry(menu, "Log Events", null, :diagnosticEvents);
     addMenuEntry(menu, "Device Status", null, :diagnostics);
     alphabetizeMenu(menu);
@@ -896,12 +896,6 @@ function buildPluginsMenu() as WatchUi.Menu2 {
 }
 
 (:extendedCode)
-function unavailablePlugin(label as ResourceId, reason as ResourceId, id as Symbol) as WatchUi.ToggleMenuItem {
-    return new WatchUi.ToggleMenuItem(WatchUi.loadResource(label),
-        WatchUi.loadResource(reason), id, false, null);
-}
-
-(:extendedCode)
 function buildPluginsMenuWithItems(additionalItems as Array<WatchUi.MenuItem>) as WatchUi.Menu2 {
     var menu = createMenu(WatchUi.loadResource(Rez.Strings.PluginsTitle));
     var items = [
@@ -978,11 +972,6 @@ function buildBloodhoundIntensityMenu(app as StandaloneApp) as WatchUi.Menu2 {
 }
 
 (:extendedCode)
-function toolToggleLabel(enabled as Boolean) as String {
-    return enabled ? "On" : "Off";
-}
-
-(:extendedCode)
 function locationServicesLabel(app as StandaloneApp) as String {
     return app.isLocationServicesEnabled() ? app.text(Rez.Strings.TextOn) : app.text(Rez.Strings.TextOff);
 }
@@ -1010,11 +999,11 @@ class MainMenuDelegate extends WatchUi.Menu2InputDelegate {
     function onSelect(item as WatchUi.MenuItem) as Void {
         var id = item.getId();
         if (id == :map) {
-            if (!platformMapAvailable()) { return; }
+            if (!RouteNavigation.platformMapAvailable()) { return; }
             app.refreshPliForUserAction();
             var mapView = app.getMapView();
             mapView.setTakClient(app.getTakClient());
-            WatchUi.pushView(mapView, newPlatformMapDelegate(mapView, false, app), WatchUi.SLIDE_LEFT);
+            WatchUi.pushView(mapView, RouteNavigation.newPlatformMapDelegate(mapView, false, app), WatchUi.SLIDE_LEFT);
         } else if (id == :chat) {
             var chatMenu = buildChatMenu(app);
             WatchUi.pushView(chatMenu, new ChatMenuDelegate(app), WatchUi.SLIDE_LEFT);
@@ -1208,13 +1197,13 @@ class DeveloperOptionsDelegate extends WatchUi.Menu2InputDelegate {
         if (id == :networkPreferencesLockToggle) {
             var locked = !app.isNetworkPreferencesLocked();
             app.setNetworkPreferencesLocked(locked);
-            item.setSubLabel(toolToggleLabel(locked));
+            item.setSubLabel(UserStatus.toolToggleLabel(locked));
             WatchUi.switchToView(buildSettingsMenu(app), new SettingsMenuDelegate(app), WatchUi.SLIDE_RIGHT);
         } else if (id == :diagnosticsToggle) {
             if (!Diagnostics.journal.setEnabled(!Diagnostics.journal.enabled, Time.now().value())) {
                 WatchUi.showToast("Logging setting not saved; retry before restart", null);
             }
-            item.setSubLabel(toolToggleLabel(Diagnostics.journal.enabled));
+            item.setSubLabel(UserStatus.toolToggleLabel(Diagnostics.journal.enabled));
             WatchUi.requestUpdate();
         } else if (id == :diagnosticEvents) {
             WatchUi.pushView(Diagnostics.buildEventsMenu(Diagnostics.journal), new WatchUi.Menu2InputDelegate(), WatchUi.SLIDE_LEFT);
@@ -1294,12 +1283,12 @@ class ReportingStrategyDelegate extends WatchUi.Menu2InputDelegate {
         } else if (id == :physiologicalMonitoring) {
             var enabled = !app.isPhysiologicalMonitoringEnabled();
             app.setPhysiologicalMonitoringEnabled(enabled);
-            item.setSubLabel(toolToggleLabel(enabled));
+            item.setSubLabel(UserStatus.toolToggleLabel(enabled));
             WatchUi.requestUpdate();
         } else if (id == :batdokCot) {
             var enabled = !app.isBatdokCotEnabled();
             app.setBatdokCotEnabled(enabled);
-            item.setSubLabel(toolToggleLabel(enabled));
+            item.setSubLabel(UserStatus.toolToggleLabel(enabled));
             WatchUi.requestUpdate();
         }
     }
@@ -1732,7 +1721,7 @@ class SitxDeviceApiDelegate extends WatchUi.Menu2InputDelegate {
         var client = app.getSitxClient();
         var organization = client.getOrganizationAddress();
         setMenuSubLabel(:sitxApiHost, organization.length() == 0 ? "Not set" : organization);
-        setMenuSubLabel(:sitxEnabledToggle, toolToggleLabel(client.isTakEnabled()));
+        setMenuSubLabel(:sitxEnabledToggle, UserStatus.toolToggleLabel(client.isTakEnabled()));
         setMenuSubLabel(:sitxGroup, client.getSelectedGroupName());
         setMenuSubLabel(:sitxStatus, client.statusText());
         var parentStatus = networkMenu.getItem(networkMenu.findItemById(:sitxDeviceApi));
@@ -1919,7 +1908,7 @@ class PhysiologicalAlertsDelegate extends WatchUi.Menu2InputDelegate {
         var id = item.getId();
         if (id == :physiologicalMonitoring) {
             app.setPhysiologicalMonitoringEnabled(!app.isPhysiologicalMonitoringEnabled());
-            item.setSubLabel(toolToggleLabel(app.isPhysiologicalMonitoringEnabled()));
+            item.setSubLabel(UserStatus.toolToggleLabel(app.isPhysiologicalMonitoringEnabled()));
             WatchUi.requestUpdate();
         } else if (id == :physiologicalAlertsToggle) {
             app.setPhysiologicalAlertsEnabled(!app.isPhysiologicalAlertsEnabled());
@@ -2123,15 +2112,15 @@ class ToolPreferencesDelegate extends WatchUi.Menu2InputDelegate {
             WatchUi.pushView(buildSensorManagerMenu(app), new ToolPreferencesDelegate(app), WatchUi.SLIDE_LEFT);
         } else if (id == :sensorManagerEnabledToggle) {
             app.setSensorManagerEnabled(!app.isSensorManagerEnabled());
-            item.setSubLabel(toolToggleLabel(app.isSensorManagerEnabled()));
+            item.setSubLabel(UserStatus.toolToggleLabel(app.isSensorManagerEnabled()));
         } else if (id == :dataSync) {
             openDataSync(app);
         } else if (id == :mopp) {
             var moppMenu = new MoppMenu(app);
             WatchUi.pushView(moppMenu, new MoppDelegate(app, moppMenu), WatchUi.SLIDE_LEFT);
         } else if (id == :laceStatus) {
-            var statusMenu = buildUserStatusMenu(app, :lace);
-            WatchUi.pushView(statusMenu, new UserStatusMenuDelegate(app, :lace, statusMenu), WatchUi.SLIDE_LEFT);
+            var statusMenu = UserStatus.buildUserStatusMenu(app, :lace);
+            WatchUi.pushView(statusMenu, new UserStatus.UserStatusMenuDelegate(app, :lace, statusMenu), WatchUi.SLIDE_LEFT);
         } else if (id == :clearPoints) {
             var confirmation = createMenu(WatchUi.loadResource(Rez.Strings.ConfirmClearPointsTitle));
             addMenuEntry(confirmation, WatchUi.loadResource(Rez.Strings.LabelClearPoints), null, :clear);
@@ -2156,7 +2145,7 @@ class BloodhoundDelegate extends WatchUi.Menu2InputDelegate {
         var id = item.getId();
         if (id == :bloodhoundProximityVibrationToggle) {
             app.setBloodhoundProximityVibrationEnabled(!app.isBloodhoundProximityVibrationEnabled());
-            item.setSubLabel(toolToggleLabel(app.isBloodhoundProximityVibrationEnabled()));
+            item.setSubLabel(UserStatus.toolToggleLabel(app.isBloodhoundProximityVibrationEnabled()));
             WatchUi.requestUpdate();
         } else if (id == :bloodhoundProximityRadius) {
             WatchUi.pushView(buildBloodhoundRadiusMenu(app), new BloodhoundValueDelegate(app, :radius, item), WatchUi.SLIDE_LEFT);

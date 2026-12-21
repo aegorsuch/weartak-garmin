@@ -91,7 +91,7 @@ function sensorManagerDefaultsOffAndPersistsToggle(logger) as Boolean {
     var config = buildSensorManagerMenu(app);
     Test.assertEqual(config.getItem(0).getId(), :sensorManagerEnabledToggle);
     Test.assertEqual(config.getItem(0).getLabel(), "Enabled");
-    Test.assertEqual(config.getItem(0).getSubLabel(), toolToggleLabel(false));
+    Test.assertEqual(config.getItem(0).getSubLabel(), UserStatus.toolToggleLabel(false));
     Test.assertEqual(config.getItem(1).getLabel(), "Unfunded Request");
     Test.assertEqual(config.getItem(2).getLabel(), "Button is Placeholder");
     Test.assertEqual(config.getItem(3).getLabel(), "Scan");
@@ -100,9 +100,9 @@ function sensorManagerDefaultsOffAndPersistsToggle(logger) as Boolean {
     delegate.onSelect(config.getItem(0));
     Test.assert(app.isSensorManagerEnabled());
     Test.assertEqual(Toybox.Application.Storage.getValue("sensorManagerEnabled"), true);
-    Test.assertEqual(config.getItem(0).getSubLabel(), toolToggleLabel(true));
+    Test.assertEqual(config.getItem(0).getSubLabel(), UserStatus.toolToggleLabel(true));
     var reopened = buildSensorManagerMenu(app);
-    Test.assertEqual(reopened.getItem(0).getSubLabel(), toolToggleLabel(true));
+    Test.assertEqual(reopened.getItem(0).getSubLabel(), UserStatus.toolToggleLabel(true));
 
     delegate.onSelect(reopened.getItem(3));
     Test.assert(app.isSensorManagerEnabled());

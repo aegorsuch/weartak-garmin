@@ -147,14 +147,14 @@ class BoundedRelaySession {
             var limit = i < 2 ? 40 : 64;
             if (data.hasKey(textKeys[i]) && !validText(value, limit)) { return false; }
         }
-        if (data.hasKey("time") && !validCotUtcTimestamp(data.get("time"))) { return false; }
+        if (data.hasKey("time") && !RouteNavigation.validCotUtcTimestamp(data.get("time"))) { return false; }
         var flags = ["isUser", "isPoint", "isAlert", "isDelete", "active"];
         for (var i = 0; i < flags.size(); i++) {
             var flag = data.get(flags[i]);
             if (data.hasKey(flags[i]) && !(flag instanceof Boolean)) { return false; }
         }
         if (data.get("isUser") == true && (data.get("isDelete") == true
-                || !data.hasKey("lat") || !data.hasKey("lon") || !validCotUtcTimestamp(data.get("stale")))) {
+                || !data.hasKey("lat") || !data.hasKey("lon") || !RouteNavigation.validCotUtcTimestamp(data.get("stale")))) {
             return false;
         }
         var latitude = data.get("lat");

@@ -2,6 +2,8 @@ import Toybox.Graphics;
 import Toybox.Lang;
 import Toybox.WatchUi;
 
+module RouteNavigation {
+
 function newPlatformMapDelegate(map, showMainMenuOnBack as Boolean, app as StandaloneApp) {
     return new ButtonMapDelegate(map, showMainMenuOnBack, app);
 }
@@ -147,4 +149,6 @@ class ButtonMapMenuDelegate extends WatchUi.Menu2InputDelegate {
         } else if (id == :layers) { view.showLayersMenu(); }
         else if (id == :channels) { openTakChannels(app); }
     }
+}
+
 }

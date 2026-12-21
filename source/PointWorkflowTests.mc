@@ -526,7 +526,7 @@ function bloodhoundIncomingPointsMenu(logger) as Boolean {
     map.dismissedIncomingPoints = {};
     var mainMenu = buildMainMenu(app);
     Test.assertEqual(mainMenu.getItem(0).getLabel(), app.text(Rez.Strings.TextBloodhound));
-    var mainMenuIds = platformMapAvailable()
+    var mainMenuIds = RouteNavigation.platformMapAvailable()
         ? [:incomingPoints, :chat, :managePoints, :dropPoint, :sos, :map, :settings]
         : [:incomingPoints, :chat, :managePoints, :dropPoint, :sos, :settings];
     for (var i = 0; i < mainMenuIds.size(); i++) {
