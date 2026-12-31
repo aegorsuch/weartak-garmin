@@ -34,15 +34,17 @@ class GarminCiTests(unittest.TestCase):
         for name in ("required.cft", "required.md5", "vector.ttf", "system.ttf", "unused.ttf"):
             (self.cache / "Fonts" / name).write_bytes(b"font")
 
-    def iq(self, parts=("006-B0001-00", "006-B0002-00"), signature=True, extra=False):
+    def iq(self, parts=("006-B0001-00", "006-B0002-00"), signature=True, extra=False,
+           app_id="11111111-1111-4111-8111-111111111111"):
         folder = self.root / "iq"
-        folder.mkdir()
+        folder.mkdir(exist_ok=True)
         nodes = "".join(
             f'<iq:product partNumber="{part}" filename="{part}/test{index}.prg" '
             f'sig2="{"A" * 1024 if signature else ""}" sigFormat="rsa-4096"/>'
             for index, part in enumerate(parts))
         (folder / "manifest.xml").write_text(
-            f'<iq:manifest xmlns:iq="{ci.NS["iq"]}"><iq:products>{nodes}</iq:products></iq:manifest>')
+            f'<iq:manifest xmlns:iq="{ci.NS["iq"]}"><iq:application id="{app_id}">'
+            f'<iq:products>{nodes}</iq:products></iq:application></iq:manifest>')
         for name in ("manifest.sig2", "dev_key.pub"):
             (folder / name).write_bytes(b"synthetic signing material")
         for index, part in enumerate(parts):
@@ -74,6 +76,11 @@ class GarminCiTests(unittest.TestCase):
 
     def test_release_cache_includes_instinct_profile(self):
         self.assertIn("instinct3solar45mm", ci.cache_products())
+
+    def test_store_manifests_use_distinct_application_ids(self):
+        fenix_id = ci.manifest_application_id(ci.ROOT / "manifest.xml")
+        instinct_id = ci.manifest_application_id(ci.ROOT / "manifest-instinct.xml")
+        self.assertNotEqual(fenix_id, instinct_id)
 
     def test_archive_is_deterministic_and_no_overwrite(self):
         one, two = self.root / "one.zip", self.root / "two.zip"
@@ -107,6 +114,15 @@ class GarminCiTests(unittest.TestCase):
 
     def test_valid_export_covers_all_hardware_variants(self):
         self.assertEqual(ci.validate_iq(self.iq(), ["testwatch"], self.cache), 2)
+
+    def test_exported_application_id_must_match_store_manifest(self):
+        self.assertEqual(
+            ci.validate_iq(self.iq(), ["testwatch"], self.cache,
+                           "11111111-1111-4111-8111-111111111111"),
+            2)
+        with self.assertRaisesRegex(ValueError, "application ID"):
+            ci.validate_iq(self.iq(), ["testwatch"], self.cache,
+                           "22222222-2222-4222-8222-222222222222")
 
     def test_incomplete_export_fails(self):
         with self.assertRaisesRegex(ValueError, "hardware variants"):
@@ -206,6 +222,13 @@ class GarminCiTests(unittest.TestCase):
     def build_environment(self):
         (self.root / "source").mkdir(exist_ok=True)
         (self.root / "source" / "StandaloneApp.mc").write_text('const APP_VERSION = "5.9.0";')
+        (self.root / "manifest.xml").write_text(
+            f'<iq:manifest xmlns:iq="{ci.NS["iq"]}"><iq:application '
+            'id="11111111-1111-4111-8111-111111111111"/></iq:manifest>')
+        (self.root / "manifest-instinct.xml").write_text(
+            f'<iq:manifest xmlns:iq="{ci.NS["iq"]}"><iq:application '
+            'id="45f6dda2-3ce4-4212-979b-6a02b70732d0"><iq:products>'
+            '<iq:product id="instinct3solar45mm"/></iq:products></iq:application></iq:manifest>')
         return {
             "GITLAB_CI": "true", "CI_PROJECT_ID": "6783",
             "CI_PROJECT_URL": "https://git.tak.gov/core/weartak-core/weartak-garmin",
@@ -241,7 +264,8 @@ class GarminCiTests(unittest.TestCase):
                 patch.object(ci, "extract_iq_programs") as extract, \
                 patch.object(ci.subprocess, "check_output", return_value="a" * 40), \
                 patch.object(ci.subprocess, "run", side_effect=execute):
-            def write_programs(_iq, _products, _cache, output, _version, _iid):
+            def write_programs(_iq, _products, _cache, output, _version, _iid,
+                               expected_app_id=None):
                 result = []
                 for part in ("006-B0001-00", "006-B0002-00"):
                     name = "WearTAK-Garmin-5.9.0-p42-testwatch.prg"
@@ -269,6 +293,70 @@ class GarminCiTests(unittest.TestCase):
         self.assertEqual(len(record["artifacts"]), 3)
         sums = (output / "SHA256SUMS.txt").read_text().splitlines()
         self.assertEqual(len(sums), 2)
+
+    def test_tagged_build_exports_a_separate_instinct_store_package(self):
+        environment = self.build_environment()
+        environment["CI_COMMIT_TAG"] = "v5.9.0"
+        commands = []
+        def execute(command, **kwargs):
+            commands.append(command)
+            if command[0] == "java":
+                Path(command[command.index("-o") + 1]).write_bytes(b"synthetic validated IQ")
+        output = self.root / "tagged-output"
+
+        def product_ids(manifest=ci.ROOT / "manifest.xml"):
+            return (["instinct3solar45mm"] if Path(manifest).name == "manifest-instinct.xml"
+                    else ["testwatch"])
+
+        def write_programs(iq_path, device_ids, _cache, destination, version, iid,
+                           expected_app_id=None):
+            self.assertIn(expected_app_id, {
+                "11111111-1111-4111-8111-111111111111",
+                "45f6dda2-3ce4-4212-979b-6a02b70732d0",
+            })
+            results = []
+            product = device_ids[0]
+            for part in ("006-B0001-00", "006-B0002-00"):
+                name = f"WearTAK-Garmin-{version}-p{iid}-{product}.prg"
+                path = destination / name
+                path.write_bytes(b"signed program bytes " + product.encode("ascii"))
+                results.append({
+                    "product": product, "part_number": part, "model": product,
+                    "artifact": name, "sha256": ci.digest(path),
+                })
+            return results
+
+        with patch.dict(os.environ, environment), patch.object(ci, "ROOT", self.root), \
+                patch.object(ci, "validate_localization"), \
+                patch.object(ci, "products", side_effect=product_ids), \
+                patch.object(ci, "extract_iq_programs", side_effect=write_programs), \
+                patch.object(ci.subprocess, "check_output", return_value="a" * 40), \
+                patch.object(ci.subprocess, "run", side_effect=execute):
+            ci.build(self.root / "sdk", self.root / "home", output)
+
+        exports = [command for command in commands if command[0] == "java"]
+        self.assertEqual(len(exports), 2)
+        self.assertTrue(all("-e" in command for command in exports))
+        instinct_command = next(command for command in exports
+                                if any(Path(argument).name == "monkey-instinct.jungle"
+                                       for argument in command))
+        instinct_iq = Path(instinct_command[instinct_command.index("-o") + 1])
+        self.assertEqual(instinct_iq.name,
+                         "WearTAK-Garmin-Instinct-5.9.0-p42.iq")
+        self.assertTrue(
+            instinct_command[instinct_command.index("-y") + 1].endswith("developer_key.der"))
+
+        record = json.loads((output / "release-build.json").read_text())
+        self.assertEqual(record["schema"], 6)
+        self.assertEqual(record["instinct_distribution"]["application_id"],
+                         "45f6dda2-3ce4-4212-979b-6a02b70732d0")
+        self.assertEqual(record["instinct_distribution"]["product"], "instinct3solar45mm")
+        self.assertEqual(record["instinct_distribution"]["iq_artifact"], instinct_iq.name)
+        self.assertEqual(len(record["instinct_distribution"]["devices"]), 2)
+        self.assertEqual(len(record["artifacts"]), 5)
+        sums = (output / "SHA256SUMS.txt").read_text().splitlines()
+        self.assertEqual(len(sums), 4)
+        self.assertTrue((output / record["instinct_distribution"]["devices"][0]["artifact"]).is_file())
 
     def test_unprotected_build_never_reads_key(self):
         with patch.dict(os.environ, {"GITLAB_CI": "false"}):

@@ -3,9 +3,11 @@
 ## Purpose and Capabilities
 
 WearTAK-Garmin is a standalone Garmin Connect IQ watch application for basic
-Team Awareness Kit (TAK) operational awareness. It is designed for Garmin
-watches with maps and GPS, currently supporting the fenix 6 Pro family (6 Pro, 6S Pro, 6X Pro), fenix 7X, tactix 7 (MIP/Solar),
-fenix 8 (47 mm and 51 mm variants), and tactix 8 (AMOLED 47/51 mm and Solar 51 mm).
+Team Awareness Kit (TAK) operational awareness. Map features target supported
+map-capable watches: fenix 6 Pro family (6 Pro, 6S Pro, 6X Pro), fenix 7X,
+tactix 7 (MIP/Solar), fenix 8 (47 mm and 51 mm variants), and tactix 8
+(AMOLED 47/51 mm and Solar 51 mm). Instinct 3 Solar uses a separate no-map
+profile and Connect IQ app identity.
 Tactix 8 compatibility uses Garmin SDK hardware mappings in the existing Fenix 8
 targets: `fenix847mm` includes part number `006-B4775-00` (AMOLED), and
 `fenix8solar51mm` includes `006-B4776-00` (Solar). Re-export with the current
@@ -1285,18 +1287,23 @@ the private `developer_key.der` file.
 
 Official release publication remains manual. The opt-in automated development
 channel below is separate. Every published Garmin release must include both
-the Connect IQ `.iq` distribution bundle and the individual direct-install
-`.prg` for every hardware part declared by the manifest. Use the complete
-validated artifact set from the protected official-release pipeline; do not
-publish an IQ-only or partial-device release.
+Connect IQ `.iq` distribution bundles and the individual direct-install `.prg`
+for every hardware part declared by their manifests. The Fenix/Tactix app and
+the no-map Instinct app have separate app identities and Store listings; do not
+combine their signed packages or submit the Instinct PRG as a Store package.
+Use the complete validated artifact set from the protected official-release
+pipeline; do not publish partial-device packages.
 The maintainer's `fenix7x` direct-install build is also written to the Desktop,
 replacing the superseded Fenix 7X release. Do not publish debug files.
 
-The current manifest covers 21 hardware parts across seven Connect IQ targets:
+The Fenix/Tactix manifest covers 21 hardware parts across seven Connect IQ targets:
 Fenix 6 Pro, 6S Pro, 6X Pro, 7X, 8 AMOLED (47 mm), 8 Solar (47 mm), and 8
 Solar (51 mm). The Tactix 8 AMOLED and Solar parts are included through their
 documented Fenix 8 target aliases. Each release needs one correctly mapped
-`.prg` per hardware part, plus the matching `.iq` bundle.
+`.prg` per hardware part, plus the matching Fenix/Tactix `.iq` bundle. The
+separate Instinct manifest covers Instinct 3 Solar (45 mm), with its own
+Store-ready `.iq` bundle and direct-install `.prg` for each of its two
+hardware part numbers.
 The non-Pro Fenix 6 and Fenix 6S are not included: although the optimized app
 compiles, loading still exceeds runtime memory on Fenix 6, and neither model
 supports Garmin's native map API.
@@ -1308,22 +1315,28 @@ supports Garmin's native map API.
 2. Tag the release commit `v{APP_VERSION}`, matching `APP_VERSION` exactly,
 	then push the tag to `origin` (git.tak.gov/core/weartak-core/weartak-garmin).
 3. Wait for the protected official-release pipeline to finish. It must validate
-	the signed `.iq`, extract every hardware-specific `.prg`, and produce
-	`release-build.json` and `SHA256SUMS.txt`. Do not publish if any target,
-	part, artifact, checksum, or provenance entry is missing or mismatched.
-4. Publish the exact validated pipeline outputs: the `.iq` bundle and all 21
-	uniquely named `.prg` files, with matching version and pipeline IID. Save the
-	`fenix7x` `.prg` on the Desktop; remove superseded Garmin release binaries.
+	both signed `.iq` bundles, extract every hardware-specific `.prg`, and
+	produce `release-build.json` and `SHA256SUMS.txt`. Do not publish if any
+	target, part, artifact, checksum, app identity, or provenance entry is
+	missing or mismatched.
+4. Publish the exact validated pipeline outputs: both `.iq` bundles and all
+	eight target-specific `.prg` files, covering 23 hardware-part mappings, with
+	matching version and pipeline IID.
+	Submit each `.iq` to its matching Connect IQ Store listing; use `.prg` files
+	only for direct installation. Save the `fenix7x` `.prg` on the Desktop;
+	remove superseded Garmin release binaries.
 5. Mirror the same tag and complete, verified artifact set to `github`
 	(https://github.com/aegorsuch/weartak-garmin).
 
 ##### Release presentation
 
-Use the title **WearTAK Garmin {APP_VERSION}**. Begin the description with a short
-statement identifying the channel (official release or CI test build), Garmin
-Connect IQ artifacts, and their intended use. Include the `.iq` distribution
-bundle and every device-specific `.prg` direct-install application in each
-published release. Do not describe Garmin artifacts as APKs or give them
+Use **WearTAK Garmin {APP_VERSION}** for the Fenix/Tactix listing and
+**WearTAK Garmin Instinct {APP_VERSION}** for the separate Instinct listing.
+Begin each description with a short statement identifying the channel (official
+release or CI test build), Garmin Connect IQ artifacts, and intended use.
+Include both `.iq` distribution bundles, clearly labeled for their separate
+Store listings, and every device-specific `.prg` direct-install application in
+the published release. Do not describe Garmin artifacts as APKs or give them
 Android `versionCode` values.
 
 Include the exact full source commit SHA recorded at build time, linked to that
@@ -1362,10 +1375,12 @@ exported per-hardware `.prg` is extracted byte-for-byte from that validated
 signed `.iq`; no second compilation or production key is used for extraction.
 The inventory contains the IQ plus seven target-specific direct-install PRGs,
 after byte-equality checks across each target's hardware parts. It
-does **not** run simulator tests. Only after these gates succeed does it emit schema-4
-`release-build.json`, binding the exact full source SHA, version, project,
-pipeline ID, pipeline IID and build job ID to every PRG, the IQ and
-`SHA256SUMS.txt`.
+does **not** run simulator tests. The main-branch build emits schema-4
+`release-build.json` for the Fenix/Tactix package. On protected release tags,
+the same build also exports and validates a separate Instinct `.iq` and extracts
+its direct-install PRG from that archive; schema-6 provenance binds both app
+IDs, packages, parts, hashes and build metadata. Both packages use the same
+source version and signing key but retain separate Connect IQ app identities.
 The record explicitly says `tests: not-run-headless-linux`; schema-1 Windows
 records claiming full-suite success are not accepted by the Linux publisher.
 Disposable-key GitHub CI artifacts never emit that production record and are
@@ -1857,10 +1872,11 @@ fields or provide an end-to-end delivery acknowledgement.
 Connect IQ storage is not an OS Keychain; credentials persisted by this app are
 not protected by an equivalent secure-token store.
 
-The manifest targets Fenix 6 Pro, 7X, and 8 Connect IQ products and requires
-Connect IQ 3.3.0. The current SDK's Fenix 8 device definitions also include the
-Tactix 8 AMOLED and Solar hardware part numbers described above; Fenix 3 HD is
-not supported by this build.
+The Fenix/Tactix manifest targets Fenix 6 Pro, 7X, and 8 Connect IQ products;
+the separate Instinct manifest targets Instinct 3 Solar. Both require Connect
+IQ 3.3.0. The current SDK's Fenix 8 device definitions also include the Tactix 8
+AMOLED and Solar hardware part numbers described above; Fenix 3 HD is not
+supported by these builds.
 
 Garmin localized resources are selected automatically by the watch's system
 locale via Connect IQ's built-in `Rez.Strings` mechanism; there is no in-app
@@ -1868,7 +1884,8 @@ language override.
 
 #### Supported languages
 
-The app text is localized into the languages declared in `manifest.xml`:
+The app text is localized into the languages declared in `manifest.xml` and
+`manifest-instinct.xml`:
 
 Arabic, Bulgarian, Croatian, Czech, Danish, Dutch, English, Estonian, Finnish,
 French, German, Greek, Hebrew, Hungarian, Indonesian, Italian, Japanese,

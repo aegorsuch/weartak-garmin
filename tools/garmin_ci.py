@@ -40,6 +40,16 @@ def products(manifest=ROOT / "manifest.xml"):
     return result
 
 
+def manifest_application_id(manifest):
+    application = ET.parse(manifest).find(".//iq:application", NS)
+    if application is None or not re.fullmatch(
+            r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-"
+            r"[0-9a-fA-F]{4}-[0-9a-fA-F]{12}",
+            application.attrib.get("id", "")):
+        raise ValueError(f"Invalid application ID in {Path(manifest).name}")
+    return application.attrib["id"].lower()
+
+
 def cache_products():
     return products() + products(ROOT / "manifest-instinct.xml")
 
@@ -147,12 +157,12 @@ def provision(destination):
             raise ValueError("Device package contains files outside the selected device/font set")
 
 
-def validate_iq(path, device_ids, cache):
-    programs = validated_iq_programs(path, device_ids, cache)
+def validate_iq(path, device_ids, cache, expected_app_id=None):
+    programs = validated_iq_programs(path, device_ids, cache, expected_app_id)
     return len(programs)
 
 
-def validated_iq_programs(path, device_ids, cache):
+def validated_iq_programs(path, device_ids, cache, expected_app_id=None):
     part_targets = {}
     for device in device_ids:
         definition = json.loads((cache / "Devices" / device / "compiler.json").read_text("utf-8"))
@@ -188,6 +198,11 @@ def validated_iq_programs(path, device_ids, cache):
             stream.seek(0)
             return stream.read()
         exported = ET.fromstring(content("manifest.xml"))
+        application = exported.find(".//iq:application", NS)
+        if (application is None or
+                (expected_app_id is not None and
+                 application.attrib.get("id", "").lower() != expected_app_id)):
+            raise ValueError("IQ export application ID does not match its manifest")
         entries = exported.findall(".//iq:product", NS)
         parts = [entry.attrib["partNumber"] for entry in entries]
         filenames = [entry.attrib["filename"] for entry in entries]
@@ -212,7 +227,9 @@ def validated_iq_programs(path, device_ids, cache):
                 "006-B4775-00": "Tactix 8 AMOLED (47/51 mm)",
                 "006-B4776-00": "Tactix 8 Solar (51 mm)",
             }.get(part, "Fenix 7X / Tactix 7 (MIP/Solar)"
-                  if product == "fenix7x" else product)
+                  if product == "fenix7x" else
+                  "Instinct 3 Solar (45 mm)"
+                  if product == "instinct3solar45mm" else product)
             programs.append({
                 "product": product,
                 "part_number": part,
@@ -225,12 +242,13 @@ def validated_iq_programs(path, device_ids, cache):
     return programs
 
 
-def extract_iq_programs(path, device_ids, cache, output, version, pipeline_iid):
+def extract_iq_programs(path, device_ids, cache, output, version, pipeline_iid,
+                        expected_app_id=None):
     if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9]+)?(?:-[0-9a-f]+)?", version):
         raise ValueError("Invalid version for device artifact names")
     if not re.fullmatch(r"[1-9][0-9]*", pipeline_iid):
         raise ValueError("Invalid pipeline IID for device artifact names")
-    programs = validated_iq_programs(path, device_ids, cache)
+    programs = validated_iq_programs(path, device_ids, cache, expected_app_id)
     grouped = {}
     for program in programs:
         product = program["product"]
@@ -289,7 +307,8 @@ def build(sdk, home, output):
     if tag and tag != f"v{version}":
         raise ValueError("Official release tag must match APP_VERSION exactly")
     name = f"WearTAK-Garmin-{version}-p{env['CI_PIPELINE_IID']}.iq"
-    standalone_devices = []
+    instinct_iq_name = None
+    instinct_devices = []
     with tempfile.TemporaryDirectory(prefix="garmin-sign-") as temporary:
         key = Path(temporary) / "developer_key.der"
         key.write_bytes(base64.b64decode(env["GARMIN_DEVELOPER_KEY_B64"], validate=True))
@@ -303,6 +322,7 @@ def build(sdk, home, output):
                    "com.garmin.monkeybrains.Monkeybrains",
                    "-f", str(ROOT / "monkey.jungle"), "-e", "-r", "-O", "3z",
                    "-o", str(output / name), "-y", str(key)]
+        app_id = manifest_application_id(ROOT / "manifest.xml")
         with (output / "build.log").open("w", encoding="utf-8") as log:
             try:
                 subprocess.run(command, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, check=True)
@@ -310,42 +330,50 @@ def build(sdk, home, output):
                 log.flush()
                 print((output / "build.log").read_text("utf-8"))
                 raise
+        variants = extract_iq_programs(
+            output / name, products(), home / ".Garmin" / "ConnectIQ", output,
+            version, env["CI_PIPELINE_IID"], expected_app_id=app_id)
         if tag:
-            for device in products(ROOT / "manifest-instinct.xml"):
-                artifact = f"WearTAK-Garmin-{version}-p{env['CI_PIPELINE_IID']}-{device}.prg"
-                instinct_command = ["java", "-Xms1g", "-Dfile.encoding=UTF-8",
-                                    f"-Duser.home={home}", "-Djava.awt.headless=true",
-                                    "-cp", str(sdk / "bin" / "monkeybrains.jar"),
-                                    "com.garmin.monkeybrains.Monkeybrains",
-                                    "-f", str(ROOT / "monkey-instinct.jungle"), "-d", device,
-                                    "-r", "-O", "3z", "-o", str(output / artifact), "-y", str(key)]
-                with (output / "instinct-build.log").open("w", encoding="utf-8") as log:
-                    try:
-                        subprocess.run(instinct_command, cwd=ROOT, stdout=log,
-                                       stderr=subprocess.STDOUT, check=True)
-                    except subprocess.CalledProcessError:
-                        log.flush()
-                        print((output / "instinct-build.log").read_text("utf-8"))
-                        raise
-                if not (output / artifact).is_file() or (output / artifact).stat().st_size == 0:
-                    raise ValueError("Instinct release compiler produced no signed PRG")
-                definition = json.loads((home / ".Garmin" / "ConnectIQ" / "Devices" /
-                                         device / "compiler.json").read_text("utf-8"))
-                standalone_devices.append(dict(
-                    product=device,
-                    part_numbers=[part["number"] for part in definition["partNumbers"]],
-                    artifact=artifact,
-                    sha256=digest(output / artifact)))
-    variants = extract_iq_programs(output / name, products(),
-                                   home / ".Garmin" / "ConnectIQ", output,
-                                   version, env["CI_PIPELINE_IID"])
+            instinct_manifest = ROOT / "manifest-instinct.xml"
+            instinct_app_id = manifest_application_id(instinct_manifest)
+            if instinct_app_id == app_id:
+                raise ValueError("Instinct Store package must have a separate application ID")
+            instinct_product_ids = products(instinct_manifest)
+            if len(instinct_product_ids) != 1:
+                raise ValueError("Instinct Store package must declare exactly one product")
+            instinct_iq_name = (
+                f"WearTAK-Garmin-Instinct-{version}-p{env['CI_PIPELINE_IID']}.iq")
+            instinct_command = ["java", "-Xms1g", "-Dfile.encoding=UTF-8",
+                                f"-Duser.home={home}", "-Djava.awt.headless=true",
+                                "-cp", str(sdk / "bin" / "monkeybrains.jar"),
+                                "com.garmin.monkeybrains.Monkeybrains",
+                                "-f", str(ROOT / "monkey-instinct.jungle"), "-e",
+                                "-r", "-O", "3z", "-o",
+                                str(output / instinct_iq_name), "-y", str(key)]
+            with (output / "instinct-build.log").open("w", encoding="utf-8") as log:
+                try:
+                    subprocess.run(instinct_command, cwd=ROOT, stdout=log,
+                                   stderr=subprocess.STDOUT, check=True)
+                except subprocess.CalledProcessError:
+                    log.flush()
+                    print((output / "instinct-build.log").read_text("utf-8"))
+                    raise
+            instinct_devices = extract_iq_programs(
+                output / instinct_iq_name, instinct_product_ids,
+                home / ".Garmin" / "ConnectIQ", output, version,
+                env["CI_PIPELINE_IID"],
+                expected_app_id=instinct_app_id)
     distributables = [name] + list(dict.fromkeys(variant["artifact"] for variant in variants))
-    distributables.extend(device["artifact"] for device in standalone_devices)
+    if instinct_iq_name:
+        distributables += [instinct_iq_name]
+        distributables.extend(
+            device["artifact"] for device in instinct_devices
+            if device["artifact"] not in distributables)
     checksum_lines = [f"{digest(output / artifact)}  {artifact}"
                       for artifact in distributables]
     (output / "SHA256SUMS.txt").write_text(
         "\n".join(checksum_lines) + "\n", encoding="ascii")
-    record = dict(schema=5 if standalone_devices else 4,
+    record = dict(schema=6 if instinct_iq_name else 4,
                   signing="production-key-fingerprint-verified",
                   tests="not-run-headless-linux", sdk="9.2.0", export="monkeyc-e",
                   products=products(), hardware_variants=len(variants), devices=variants,
@@ -354,10 +382,15 @@ def build(sdk, home, output):
                   build_job_id=env["CI_JOB_ID"], version=version,
                   artifacts=[dict(name=n, sha256=digest(output / n))
                              for n in distributables + ["SHA256SUMS.txt"]])
-    if standalone_devices:
-        record["standalone_devices"] = standalone_devices
+    if instinct_iq_name:
+        record["instinct_distribution"] = dict(
+            application_id=manifest_application_id(ROOT / "manifest-instinct.xml"),
+            product=products(ROOT / "manifest-instinct.xml")[0],
+            iq_artifact=instinct_iq_name,
+            devices=instinct_devices)
     (output / "release-build.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
-    print(f"Exported {name}; simulator tests NOT RUN (interactive desktop required).")
+    packages = f"{name}, {instinct_iq_name}" if instinct_iq_name else name
+    print(f"Exported {packages}; simulator tests NOT RUN (interactive desktop required).")
 
 
 def main():

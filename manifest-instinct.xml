@@ -1,6 +1,6 @@
 <?xml version="1.0"?>
 <iq:manifest xmlns:iq="http://www.garmin.com/xml/connectiq" version="3">
-    <iq:application entry="StandaloneApp" id="5721f67e-bcc4-47e8-b337-2ad96ee77c0a" launcherIcon="@Drawables.LauncherIcon" minSdkVersion="3.3.0" name="@Strings.AppName" type="watch-app">
+    <iq:application entry="StandaloneApp" id="45f6dda2-3ce4-4212-979b-6a02b70732d0" launcherIcon="@Drawables.LauncherIcon" minSdkVersion="3.3.0" name="@Strings.AppName" type="watch-app">
         <iq:products>
             <iq:product id="instinct3solar45mm"/>
         </iq:products>
@@ -12,7 +12,48 @@
             <iq:uses-permission id="Positioning"/>
             <iq:uses-permission id="Sensor"/>
         </iq:permissions>
-        <iq:languages><iq:language>eng</iq:language></iq:languages>
+        <iq:languages>
+            <iq:language>ara</iq:language>
+            <iq:language>bul</iq:language>
+            <iq:language>ces</iq:language>
+            <iq:language>da</iq:language>
+            <iq:language>dan</iq:language>
+            <iq:language>deu</iq:language>
+            <iq:language>dut</iq:language>
+            <iq:language>eng</iq:language>
+            <iq:language>est</iq:language>
+            <iq:language>fin</iq:language>
+            <iq:language>fre</iq:language>
+            <iq:language>gre</iq:language>
+            <iq:language>heb</iq:language>
+            <iq:language>hrv</iq:language>
+            <iq:language>hun</iq:language>
+            <iq:language>ind</iq:language>
+            <iq:language>ita</iq:language>
+            <iq:language>jpn</iq:language>
+            <iq:language>kor</iq:language>
+            <iq:language>lav</iq:language>
+            <iq:language>lit</iq:language>
+            <iq:language>may</iq:language>
+            <iq:language>nl</iq:language>
+            <iq:language>nob</iq:language>
+            <iq:language>pol</iq:language>
+            <iq:language>por</iq:language>
+            <iq:language>ron</iq:language>
+            <iq:language>rus</iq:language>
+            <iq:language>slk</iq:language>
+            <iq:language>slo</iq:language>
+            <iq:language>slv</iq:language>
+            <iq:language>spa</iq:language>
+            <iq:language>swe</iq:language>
+            <iq:language>tha</iq:language>
+            <iq:language>tur</iq:language>
+            <iq:language>ukr</iq:language>
+            <iq:language>vie</iq:language>
+            <iq:language>zhs</iq:language>
+            <iq:language>zht</iq:language>
+            <iq:language>zsm</iq:language>
+        </iq:languages>
         <iq:barrels/>
     </iq:application>
 </iq:manifest>
