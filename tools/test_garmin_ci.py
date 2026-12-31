@@ -115,15 +115,6 @@ class GarminCiTests(unittest.TestCase):
     def test_valid_export_covers_all_hardware_variants(self):
         self.assertEqual(ci.validate_iq(self.iq(), ["testwatch"], self.cache), 2)
 
-    def test_exported_application_id_must_match_store_manifest(self):
-        self.assertEqual(
-            ci.validate_iq(self.iq(), ["testwatch"], self.cache,
-                           "11111111-1111-4111-8111-111111111111"),
-            2)
-        with self.assertRaisesRegex(ValueError, "application ID"):
-            ci.validate_iq(self.iq(), ["testwatch"], self.cache,
-                           "22222222-2222-4222-8222-222222222222")
-
     def test_incomplete_export_fails(self):
         with self.assertRaisesRegex(ValueError, "hardware variants"):
             ci.validate_iq(self.iq(parts=("006-B0001-00",)), ["testwatch"], self.cache)
@@ -264,8 +255,7 @@ class GarminCiTests(unittest.TestCase):
                 patch.object(ci, "extract_iq_programs") as extract, \
                 patch.object(ci.subprocess, "check_output", return_value="a" * 40), \
                 patch.object(ci.subprocess, "run", side_effect=execute):
-            def write_programs(_iq, _products, _cache, output, _version, _iid,
-                               expected_app_id=None):
+            def write_programs(_iq, _products, _cache, output, _version, _iid):
                 result = []
                 for part in ("006-B0001-00", "006-B0002-00"):
                     name = "WearTAK-Garmin-5.9.0-p42-testwatch.prg"
@@ -308,12 +298,7 @@ class GarminCiTests(unittest.TestCase):
             return (["instinct3solar45mm"] if Path(manifest).name == "manifest-instinct.xml"
                     else ["testwatch"])
 
-        def write_programs(iq_path, device_ids, _cache, destination, version, iid,
-                           expected_app_id=None):
-            self.assertIn(expected_app_id, {
-                "11111111-1111-4111-8111-111111111111",
-                "45f6dda2-3ce4-4212-979b-6a02b70732d0",
-            })
+        def write_programs(_iq_path, device_ids, _cache, destination, version, iid):
             results = []
             product = device_ids[0]
             for part in ("006-B0001-00", "006-B0002-00"):

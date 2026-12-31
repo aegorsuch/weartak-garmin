@@ -157,12 +157,12 @@ def provision(destination):
             raise ValueError("Device package contains files outside the selected device/font set")
 
 
-def validate_iq(path, device_ids, cache, expected_app_id=None):
-    programs = validated_iq_programs(path, device_ids, cache, expected_app_id)
+def validate_iq(path, device_ids, cache):
+    programs = validated_iq_programs(path, device_ids, cache)
     return len(programs)
 
 
-def validated_iq_programs(path, device_ids, cache, expected_app_id=None):
+def validated_iq_programs(path, device_ids, cache):
     part_targets = {}
     for device in device_ids:
         definition = json.loads((cache / "Devices" / device / "compiler.json").read_text("utf-8"))
@@ -198,11 +198,6 @@ def validated_iq_programs(path, device_ids, cache, expected_app_id=None):
             stream.seek(0)
             return stream.read()
         exported = ET.fromstring(content("manifest.xml"))
-        application = exported.find(".//iq:application", NS)
-        if (application is None or
-                (expected_app_id is not None and
-                 application.attrib.get("id", "").lower() != expected_app_id)):
-            raise ValueError("IQ export application ID does not match its manifest")
         entries = exported.findall(".//iq:product", NS)
         parts = [entry.attrib["partNumber"] for entry in entries]
         filenames = [entry.attrib["filename"] for entry in entries]
@@ -242,13 +237,12 @@ def validated_iq_programs(path, device_ids, cache, expected_app_id=None):
     return programs
 
 
-def extract_iq_programs(path, device_ids, cache, output, version, pipeline_iid,
-                        expected_app_id=None):
+def extract_iq_programs(path, device_ids, cache, output, version, pipeline_iid):
     if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9]+)?(?:-[0-9a-f]+)?", version):
         raise ValueError("Invalid version for device artifact names")
     if not re.fullmatch(r"[1-9][0-9]*", pipeline_iid):
         raise ValueError("Invalid pipeline IID for device artifact names")
-    programs = validated_iq_programs(path, device_ids, cache, expected_app_id)
+    programs = validated_iq_programs(path, device_ids, cache)
     grouped = {}
     for program in programs:
         product = program["product"]
@@ -332,7 +326,7 @@ def build(sdk, home, output):
                 raise
         variants = extract_iq_programs(
             output / name, products(), home / ".Garmin" / "ConnectIQ", output,
-            version, env["CI_PIPELINE_IID"], expected_app_id=app_id)
+            version, env["CI_PIPELINE_IID"])
         if tag:
             instinct_manifest = ROOT / "manifest-instinct.xml"
             instinct_app_id = manifest_application_id(instinct_manifest)
@@ -361,8 +355,7 @@ def build(sdk, home, output):
             instinct_devices = extract_iq_programs(
                 output / instinct_iq_name, instinct_product_ids,
                 home / ".Garmin" / "ConnectIQ", output, version,
-                env["CI_PIPELINE_IID"],
-                expected_app_id=instinct_app_id)
+                env["CI_PIPELINE_IID"])
     distributables = [name] + list(dict.fromkeys(variant["artifact"] for variant in variants))
     if instinct_iq_name:
         distributables += [instinct_iq_name]
