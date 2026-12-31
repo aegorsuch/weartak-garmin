@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -81,6 +82,12 @@ class GarminCiTests(unittest.TestCase):
         fenix_id = ci.manifest_application_id(ci.ROOT / "manifest.xml")
         instinct_id = ci.manifest_application_id(ci.ROOT / "manifest-instinct.xml")
         self.assertNotEqual(fenix_id, instinct_id)
+
+    def test_official_release_rule_accepts_source_hash_suffix(self):
+        config = (ci.ROOT / ".gitlab-ci.yml").read_text("utf-8")
+        match = re.search(r"CI_COMMIT_TAG =~ /(.*?)/ &&", config)
+        self.assertIsNotNone(match)
+        self.assertRegex("v5.9.1-cef8f15", match.group(1))
 
     def test_archive_is_deterministic_and_no_overwrite(self):
         one, two = self.root / "one.zip", self.root / "two.zip"
