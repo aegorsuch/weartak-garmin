@@ -110,7 +110,7 @@ class StandaloneApp extends Application.AppBase {
     private var sex as String = "Not Set";
     private var callsign as String = "";
     private var dashboardMetric as String = "Exertion";
-    private var moppLevel as Number? = null;
+    var moppStatus as UserStatus.MoppStatus;
     private var myTeamColor as String = "Blue";
     private var myRoleCategory as String = "MIL";
     private var myRole as String = "Team Member";
@@ -137,6 +137,7 @@ class StandaloneApp extends Application.AppBase {
         Application.AppBase.initialize();
         Diagnostics.journal.restore(Time.now().value());
         takClient = new TakClient();
+        moppStatus = new UserStatus.MoppStatus(self, takClient);
         selfStatus = new UserStatus.UserSelfStatus(takClient);
         sitxClient = new SitxClient();
         takClient.incomingCotCallback = method(:onIncomingCot);
@@ -163,46 +164,9 @@ class StandaloneApp extends Application.AppBase {
         return APP_VERSION;
     }
 
-    function getMoppLevel() as Number? { return moppLevel; }
-
-    function loadMoppLevel() as Void {
-        var stored = Application.Storage.getValue("moppLevel");
-        var savedAt = null;
-        if (stored instanceof Dictionary) {
-            savedAt = stored.get("savedAt");
-            stored = stored.get("level");
-        }
-        moppLevel = stored instanceof Number && stored >= 0 && stored <= 4 ? stored : null;
-        var validSavedState = (stored == null || moppLevel != null)
-            && savedAt instanceof Number && savedAt >= 0 && savedAt <= Time.now().value();
-        takClient.selfStatus.setPpe(moppLevel, validSavedState
-            ? takClient.cotTimestamp(new Time.Moment(savedAt)) : null);
-    }
-
-    function setMoppLevel(level as Number?) as Boolean {
-        if (level != null && (level < 0 || level > 4)) {
-            System.println("Invalid manual MOPP level");
-            return false;
-        }
-        var savedAt = Time.now();
-        try {
-            Application.Storage.setValue("moppLevel", {"level" => level, "savedAt" => savedAt.value()});
-        } catch (error instanceof Lang.StorageFullException) {
-            Diagnostics.record(Diagnostics.STORAGE_ERROR);
-            System.println("MOPP storage full: " + error.getErrorMessage());
-            WatchUi.showToast(text(Rez.Strings.OfflineStorageFailed), null);
-            return false;
-        } catch (error instanceof Application.ObjectStoreAccessException) {
-            Diagnostics.record(Diagnostics.STORAGE_ERROR);
-            System.println("MOPP storage unavailable: " + error.getErrorMessage());
-            WatchUi.showToast(text(Rez.Strings.OfflineStorageFailed), null);
-            return false;
-        }
-        moppLevel = level;
-        takClient.selfStatus.setPpe(level, takClient.cotTimestamp(savedAt));
-        WatchUi.requestUpdate();
-        return true;
-    }
+    function getMoppLevel() as Number? { return moppStatus.level; }
+    function loadMoppLevel() as Void { moppStatus.load(); }
+    function setMoppLevel(level as Number?) as Boolean { return moppStatus.setLevel(level); }
 
     function getCallsign() as String {
         return callsign;

@@ -72,3 +72,36 @@ function moppDraftDoesNotCommitUntilSaved(logger) as Boolean {
     app.loadMoppLevel();
     return true;
 }
+
+(:test)
+function moppSharingPreservesSavedLevelAndTimestamp(logger) as Boolean {
+    var app = Application.getApp() as StandaloneApp;
+    var previous = Application.Storage.getValue("moppLevel");
+    Application.Storage.setValue("moppLevel", {"level" => 2, "savedAt" => Toybox.Time.now().value()});
+    app.loadMoppLevel();
+    Test.assert(app.moppStatus.sharing);
+    var savedAt = (Application.Storage.getValue("moppLevel") as Dictionary).get("savedAt");
+    Test.assert(app.getTakClient().selfStatus.ppe != null);
+    var menu = new MoppMenu(app);
+    var delegate = new MoppDelegate(app, menu);
+    delegate.onSelect(menu.getItem(menu.findItemById(:shareMopp)));
+    Test.assert(!app.moppStatus.sharing);
+    Test.assert(app.getTakClient().selfStatus.ppe == null);
+    app.loadMoppLevel();
+    Test.assert(!app.moppStatus.sharing);
+    Test.assertEqual(app.getMoppLevel(), 2);
+    Test.assertEqual((Application.Storage.getValue("moppLevel") as Dictionary).get("savedAt"), savedAt);
+    Test.assert(app.setMoppLevel(4));
+    Test.assert(app.getTakClient().selfStatus.ppe == null);
+    Test.assert(app.moppStatus.setSharing(true));
+    Test.assertEqual((app.getTakClient().selfStatus.ppe as Dictionary).get("level"), "MOPP 4");
+    Application.Storage.setValue("moppLevel", 2);
+    app.loadMoppLevel();
+    Test.assert(app.moppStatus.setSharing(false));
+    Test.assert(app.moppStatus.setSharing(true));
+    Test.assert(app.getTakClient().selfStatus.ppe == null);
+    if (previous == null) { Application.Storage.deleteValue("moppLevel"); }
+    else { Application.Storage.setValue("moppLevel", previous); }
+    app.loadMoppLevel();
+    return true;
+}

@@ -85,7 +85,7 @@ class MoppMenu extends WatchUi.Menu2 {
     function populate() as Void {
         while (getItem(0) != null) { deleteItem(0); }
         addMenuEntry(self, "PPE Status", moppLevelLabel(app.getMoppLevel()), :status);
-        addMenuEntry(self, "Saved locally", "When enabled: compatible phone relay", :localOnly);
+        addToggleEntry(self, "Share in phone PLI", app.moppStatus.sharing, :shareMopp);
         for (var i = -1; i <= 4; i++) {
             var level = i == -1 ? null : i;
             addMenuEntry(self, moppLevelLabel(level),
@@ -114,6 +114,9 @@ class MoppDelegate extends WatchUi.Menu2InputDelegate {
     function onSelect(item as WatchUi.MenuItem) as Void {
         var id = item.getId();
         if (id instanceof Number) { menu.selectLevel(id); }
+        else if (id == :shareMopp) {
+            if (app.moppStatus.setSharing(!app.moppStatus.sharing)) { menu.populate(); }
+        }
         else if (id == :saveMopp) {
             if (app.setMoppLevel(menu.draft)) { menu.populate(); }
         } else if (id == :cancelMopp) { WatchUi.popView(WatchUi.SLIDE_RIGHT); }
