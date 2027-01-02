@@ -2,7 +2,8 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
 function New-GarminReleasePlan {
-    param([string]$Directory, [hashtable]$Context, [string[]]$Products)
+    param([string]$Directory, [hashtable]$Context, [string[]]$Products,
+        [string[]]$InstinctProducts, [string]$InstinctApplicationId, [string]$MapApplicationId)
     foreach ($key in @("ProjectId", "PipelineId", "PipelineIid", "JobId")) {
         if ($Context[$key] -notmatch '^[1-9][0-9]*$') { throw "Invalid release context: $key" }
     }
@@ -18,7 +19,7 @@ function New-GarminReleasePlan {
         throw "Invalid canonical project or protected branch."
     }
     $metadata = Get-Content -Raw (Join-Path $Directory "release-build.json") | ConvertFrom-Json
-    if ($metadata.schema -notin 3, 4 -or $metadata.signing -cne "production-key-fingerprint-verified" -or
+    if ($metadata.schema -notin 3, 4, 6 -or $metadata.signing -cne "production-key-fingerprint-verified" -or
         $metadata.tests -cne "not-run-headless-linux" -or $metadata.sdk -cne "9.2.0" -or
         $metadata.export -cne "monkeyc-e" -or
         $metadata.source_sha -cne $Context.Sha -or
@@ -28,25 +29,55 @@ function New-GarminReleasePlan {
         $metadata.version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9]+)?(?:-[0-9a-f]+)?$') {
         throw "Missing or mismatched production build provenance."
     }
+    if ($InstinctProducts -and $metadata.schema -ne 6) {
+        throw "Complete Fenix/Tactix and Instinct build provenance is required."
+    }
     if (-not $Products.Count -or @($Products | Select-Object -Unique).Count -ne $Products.Count -or
         @($Products | Where-Object { $_ -notmatch '^[a-z0-9]+$' }).Count) { throw "Invalid manifest product set." }
     if (Compare-Object ($Products | Sort-Object) ($metadata.products | Sort-Object)) {
         throw "Build products do not match the complete manifest distribution set."
+    }
+    $allProducts = @($Products)
+    $instinctName = $null
+    $instinctDevices = @()
+    if ($metadata.schema -eq 6) {
+        if (@($InstinctProducts).Count -ne 1 -or $InstinctProducts[0] -notmatch '^[a-z0-9]+$' -or
+            $InstinctProducts[0] -in $Products -or
+            $InstinctApplicationId -notmatch '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' -or
+            $MapApplicationId -notmatch '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' -or
+            $InstinctApplicationId -ceq $MapApplicationId) {
+            throw "Invalid Instinct manifest identity or product."
+        }
+        $instinctName = "WearTAK-Garmin-Instinct-$($metadata.version)-p$($Context.PipelineIid).iq"
+        $instinct = $metadata.instinct_distribution
+        if ($instinct.application_id -cne $InstinctApplicationId -or
+            $instinct.product -cne $InstinctProducts[0] -or $instinct.iq_artifact -cne $instinctName) {
+            throw "Invalid Instinct distribution provenance."
+        }
+        $instinctDevices = @($instinct.devices)
+        if (-not $instinctDevices.Count -or
+            @($instinctDevices | Where-Object { $_.product -cne $InstinctProducts[0] }).Count) {
+            throw "Invalid Instinct device inventory."
+        }
+        $allProducts += $InstinctProducts
     }
     $assetName = "WearTAK-Garmin-$($metadata.version)-p$($Context.PipelineIid).iq"
     $devices = @($metadata.devices)
     if ($metadata.hardware_variants -ne $devices.Count -or $devices.Count -lt $Products.Count) {
         throw "Build provenance does not enumerate every hardware variant."
     }
+    if (@($devices | Where-Object { $_.product -notin $Products }).Count) {
+        throw "Invalid target in Fenix/Tactix device inventory."
+    }
     $deviceArtifacts = @()
-    foreach ($device in $devices) {
-        if ($device.product -notin $Products -or
+    foreach ($device in @($devices) + @($instinctDevices)) {
+        if ($device.product -notin $allProducts -or
             $device.part_number -notmatch '^006-B[0-9]{4}-[0-9]{2}$' -or
             $device.model -notmatch '\S') {
             throw "Invalid target or hardware mapping in build provenance."
         }
         $name = "WearTAK-Garmin-$($metadata.version)-p$($Context.PipelineIid)-$($device.product)-$($device.part_number).prg"
-        if ($metadata.schema -eq 4) {
+        if ($metadata.schema -in 4, 6) {
             $name = "WearTAK-Garmin-$($metadata.version)-p$($Context.PipelineIid)-$($device.product).prg"
         }
         if ($device.artifact -cne $name -or $device.sha256 -cnotmatch '^[0-9a-f]{64}$') {
@@ -62,15 +93,17 @@ function New-GarminReleasePlan {
             Hash = [string]$device.sha256
         }
     }
-    if (Compare-Object ($Products | Sort-Object -Unique) (@($deviceArtifacts | ForEach-Object { $_.Product } | Sort-Object -Unique))) {
+    if (Compare-Object ($allProducts | Sort-Object -Unique) (@($deviceArtifacts | ForEach-Object { $_.Product } | Sort-Object -Unique))) {
         throw "Build provenance does not cover every manifest target."
     }
     foreach ($group in @($deviceArtifacts | Group-Object Product)) {
-        if ($metadata.schema -eq 4 -and @($group.Group.Hash | Select-Object -Unique).Count -ne 1) {
+        if ($metadata.schema -in 4, 6 -and @($group.Group.Hash | Select-Object -Unique).Count -ne 1) {
             throw "Divergent signed programs for target $($group.Name)."
         }
     }
-    $expectedDistributables = @($assetName) + @($deviceArtifacts | ForEach-Object { $_.Name } | Select-Object -Unique)
+    $expectedDistributables = @($assetName)
+    if ($instinctName) { $expectedDistributables += $instinctName }
+    $expectedDistributables += @($deviceArtifacts | ForEach-Object { $_.Name } | Select-Object -Unique)
     $expected = @($expectedDistributables) + @("SHA256SUMS.txt")
     if (@($expected | Select-Object -Unique).Count -ne $expected.Count) {
         throw "Duplicate distributable filename."
@@ -95,9 +128,9 @@ function New-GarminReleasePlan {
         }
         $files += [pscustomobject]@{
             Name = $name; Path = $file.FullName; Hash = $hash
-            Product = if ($device.Count) { $device[0].Product } else { "IQ distribution bundle" }
+            Product = if ($device.Count) { $device[0].Product } elseif ($name -ceq $instinctName) { "Instinct IQ distribution bundle" } else { "IQ distribution bundle" }
             PartNumber = if ($device.Count) { $device[0].PartNumber } else { "" }
-            Model = if ($device.Count) { $device[0].Model } else { "All validated targets" }
+            Model = if ($device.Count) { $device[0].Model } elseif ($name -ceq $instinctName) { "Instinct 3 Solar" } else { "All validated targets" }
         }
     }
     $checksumPath = Join-Path $Directory "SHA256SUMS.txt"
@@ -117,9 +150,11 @@ function New-GarminReleasePlan {
         (Compare-Object ($checksumLines | Sort-Object) ($wantedLines | Sort-Object) -CaseSensitive)) {
         throw "SHA256SUMS.txt does not cover exactly the distributables."
     }
-    $header = [IO.File]::ReadAllBytes((Join-Path $Directory $assetName))
-    if ($header.Length -lt 32 -or [BitConverter]::ToString($header[0..5]) -cne "37-7A-BC-AF-27-1C") {
-        throw "Release asset is not a Connect IQ 7z export."
+    foreach ($iq in @($expectedDistributables | Where-Object { $_ -like "*.iq" })) {
+        $header = [IO.File]::ReadAllBytes((Join-Path $Directory $iq))
+        if ($header.Length -lt 32 -or [BitConverter]::ToString($header[0..5]) -cne "37-7A-BC-AF-27-1C") {
+            throw "Release asset is not a Connect IQ 7z export: $iq"
+        }
     }
     $tag = "TAK.gov-Forge-CI-CD-Pipeline-Release"
     $base = $Context.ProjectUrl.TrimEnd("/")
@@ -135,13 +170,19 @@ function New-GarminReleasePlan {
     $state = [ordered]@{
         project = "6783"; pipeline = $Context.PipelineId; iid = $Context.PipelineIid
         build = [string]$metadata.build_job_id; version = $metadata.version; sha = $Context.Sha
-        products = @($metadata.products)
+        products = @($allProducts)
         assets = @($stateAssets)
     }
-    if ($metadata.schema -eq 4) {
+    if ($metadata.schema -in 4, 6) {
         $state.hardware = @($deviceArtifacts | ForEach-Object {
             [ordered]@{product = $_.Product; part_number = $_.PartNumber}
         })
+    }
+    if ($metadata.schema -eq 6) {
+        $state.instinct = [ordered]@{
+            product = $InstinctProducts[0]; application_id = $InstinctApplicationId
+            iq_filename = $instinctName
+        }
     }
     return [pscustomobject]@{
         Context = $Context; Tag = $tag; Files = $files; State = $state
@@ -156,10 +197,17 @@ function Get-GarminRollingBody {
     param($State, [switch]$LegacyPresentation)
     if (($State -is [System.Collections.IDictionary] -and $State.Contains("hardware")) -or
         $State.PSObject.Properties["hardware"]) {
+        $hasInstinct = ($State -is [System.Collections.IDictionary] -and $State.Contains("instinct")) -or
+            [bool]$State.PSObject.Properties["instinct"]
         $names = @{
             fenix6pro = "Fenix 6 Pro"; fenix6spro = "Fenix 6S Pro"; fenix6xpro = "Fenix 6X Pro"
             fenix7x = "Fenix 7X"; fenix847mm = "Fenix 8 / Tactix 8 AMOLED (47/51 mm)"
             fenix8solar47mm = "Fenix 8 Solar (47 mm)"; fenix8solar51mm = "Fenix 8 / Tactix 8 Solar (51 mm)"
+        }
+        if ($hasInstinct) {
+            $names["IQ distribution bundle"] = "Fenix / Tactix IQ bundle"
+            $names["Instinct IQ distribution bundle"] = "Instinct IQ bundle"
+            $names["instinct3solar45mm"] = "Instinct 3 Solar (45 mm)"
         }
         $lines = @(
             "Automatically published stable Garmin main-channel build.", "",
@@ -178,7 +226,8 @@ function Get-GarminRollingBody {
             }
         }
         $lines += @("", 'One signed `.prg` per SDK target; all supported hardware parts are retained in compatibility metadata. Same-target programs must be byte-identical. Tactix 7 (not 7X) aliases Fenix 7X; Tactix 7 AMOLED Edition is excluded. The `.iq` is a distribution bundle, not a direct-install watch file.')
-        $lines += "<!-- weartak-garmin-rolling:v3 $($State | ConvertTo-Json -Depth 10 -Compress) -->"
+        $marker = if ($hasInstinct) { "v4" } else { "v3" }
+        $lines += "<!-- weartak-garmin-rolling:$marker $($State | ConvertTo-Json -Depth 10 -Compress) -->"
         return ($lines -join "`n")
     }
     $base = "https://git.tak.gov/core/weartak-core/weartak-garmin"
@@ -291,7 +340,7 @@ function Invoke-GarminPublication {
         if ($existing.draft -or $existing.prerelease -or $null -eq $tag -or $tag.object.type -cne "commit") {
             throw "Existing rolling release is not a published managed stable release."
         }
-        $marker = [regex]::Match($existing.body, '(?m)^<!-- weartak-garmin-rolling:v([123]) (\{[^\r\n]+\}) -->$')
+        $marker = [regex]::Match($existing.body, '(?m)^<!-- weartak-garmin-rolling:v([1234]) (\{[^\r\n]+\}) -->$')
         if (-not $marker.Success) { throw "Unknown release notes; refusing to overwrite." }
         $markerVersion = $marker.Groups[1].Value
         $oldState = $marker.Groups[2].Value | ConvertFrom-Json
@@ -327,9 +376,27 @@ function Invoke-GarminPublication {
             }
             $oldAssets = @($oldState.assets)
             $oldIqName = "WearTAK-Garmin-$($oldState.version)-p$($oldState.iid).iq"
+            $oldIqNames = @($oldIqName)
+            $oldInstinctIqName = $null
+            if ($markerVersion -eq "4") {
+                if (-not $Plan.State.Contains("instinct") -or
+                    $oldState.instinct.product -cne $Plan.State.instinct.product -or
+                    $oldState.instinct.application_id -cne $Plan.State.instinct.application_id) {
+                    throw "Invalid managed Instinct identity."
+                }
+                $oldInstinctIqName = "WearTAK-Garmin-Instinct-$($oldState.version)-p$($oldState.iid).iq"
+                if ($oldState.instinct.iq_filename -cne $oldInstinctIqName) {
+                    throw "Invalid managed Instinct IQ identity."
+                }
+                $oldIqNames += $oldInstinctIqName
+            }
             if ($oldAssets.Count -lt 2 -or
                 @($oldAssets | Where-Object { $_.filename -ceq $oldIqName }).Count -ne 1) {
                 throw "Invalid managed release asset list."
+            }
+            if ($oldInstinctIqName -and
+                @($oldAssets | Where-Object { $_.filename -ceq $oldInstinctIqName }).Count -ne 1) {
+                throw "Invalid managed Instinct asset list."
             }
             $oldProducts = @($oldState.products)
             if (-not $oldProducts.Count -or
@@ -340,10 +407,10 @@ function Invoke-GarminPublication {
             foreach ($oldAsset in $oldAssets) {
                 if ([string]$oldAsset.id -notmatch '^[1-9][0-9]*$' -or
                     $oldAsset.hash -cnotmatch '^[0-9a-f]{64}$' -or
-                    ($oldAsset.filename -cne $oldIqName -and
+                    ($oldAsset.filename -cnotin $oldIqNames -and
                      $oldAsset.filename -notmatch ("^WearTAK-Garmin-" + [regex]::Escape([string]$oldState.version) +
                         "-p" + [regex]::Escape([string]$oldState.iid) +
-                        $(if ($markerVersion -eq "3") { "-[a-z0-9]+\.prg$" } else { "-[a-z0-9]+-006-B[0-9]{4}-[0-9]{2}\.prg$" })))) {
+                        $(if ($markerVersion -in "3", "4") { "-[a-z0-9]+\.prg$" } else { "-[a-z0-9]+-006-B[0-9]{4}-[0-9]{2}\.prg$" })))) {
                     throw "Invalid managed release asset entry."
                 }
                 if ($oldAsset.filename -ceq $oldIqName) {
@@ -351,10 +418,15 @@ function Invoke-GarminPublication {
                         $oldAsset.model -cne "All validated targets") {
                         throw "Invalid managed IQ asset mapping."
                     }
+                } elseif ($oldAsset.filename -ceq $oldInstinctIqName) {
+                    if ($oldAsset.product -cne "Instinct IQ distribution bundle" -or $oldAsset.part_number -or
+                        $oldAsset.model -cne "Instinct 3 Solar") {
+                        throw "Invalid managed Instinct IQ asset mapping."
+                    }
                 } elseif ($oldAsset.product -notin $oldProducts -or
                     $oldAsset.part_number -notmatch '^006-B[0-9]{4}-[0-9]{2}$' -or
                     $oldAsset.filename -cne ("WearTAK-Garmin-$($oldState.version)-p$($oldState.iid)-" +
-                        $(if ($markerVersion -eq "3") { "$($oldAsset.product).prg" } else { "$($oldAsset.product)-$($oldAsset.part_number).prg" })) -or
+                        $(if ($markerVersion -in "3", "4") { "$($oldAsset.product).prg" } else { "$($oldAsset.product)-$($oldAsset.part_number).prg" })) -or
                     $oldAsset.model -notmatch '^[A-Za-z0-9 ()/+.-]+$') {
                     throw "Invalid managed PRG target mapping."
                 }
@@ -371,9 +443,11 @@ function Invoke-GarminPublication {
                 ForEach-Object { "$($_.Product)|$($_.PartNumber)" } | Sort-Object)
             if ($Plan.State.Contains("hardware")) {
                 $expectedHardware = @($Plan.State.hardware |
+                    Where-Object { $markerVersion -eq "4" -or -not $Plan.State.Contains("instinct") -or
+                        $_.product -cne $Plan.State.instinct.product } |
                     ForEach-Object { "$($_.product)|$($_.part_number)" } | Sort-Object)
             }
-            if ($markerVersion -eq "3") {
+            if ($markerVersion -in "3", "4") {
                 $previousHardware = @($oldState.hardware |
                     ForEach-Object {
                         if ($_.product -notin $oldProducts -or $_.part_number -notmatch '^006-B[0-9]{4}-[0-9]{2}$') {
@@ -392,7 +466,7 @@ function Invoke-GarminPublication {
                     }
                 }
             }
-            if ($oldPrgs.Count -ne ($oldAssets.Count - 1) -or
+            if ($oldPrgs.Count -ne ($oldAssets.Count - $oldIqNames.Count) -or
                 (Compare-Object ($oldProducts | Sort-Object) (@($oldPrgs | ForEach-Object { $_.Product } | Sort-Object -Unique))) -or
                 @($oldPrgs | Select-Object -ExpandProperty PartNumber -Unique).Count -ne $oldPrgs.Count -or
                 (Compare-Object $expectedHardware $previousHardware -CaseSensitive)) {

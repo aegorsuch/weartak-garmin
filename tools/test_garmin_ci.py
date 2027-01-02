@@ -258,18 +258,21 @@ class GarminCiTests(unittest.TestCase):
         output = self.root / "output"
         with patch.dict(os.environ, environment), patch.object(ci, "ROOT", self.root), \
                 patch.object(ci, "validate_localization"), \
-                patch.object(ci, "products", return_value=["testwatch"]), \
+                patch.object(ci, "products", side_effect=lambda manifest=ci.ROOT / "manifest.xml":
+                             ["instinct3solar45mm"] if Path(manifest).name == "manifest-instinct.xml"
+                             else ["testwatch"]), \
                 patch.object(ci, "extract_iq_programs") as extract, \
                 patch.object(ci.subprocess, "check_output", return_value="a" * 40), \
                 patch.object(ci.subprocess, "run", side_effect=execute):
-            def write_programs(_iq, _products, _cache, output, _version, _iid):
+            def write_programs(_iq, device_ids, _cache, output, _version, _iid):
                 result = []
+                product = device_ids[0]
                 for part in ("006-B0001-00", "006-B0002-00"):
-                    name = "WearTAK-Garmin-5.9.0-p42-testwatch.prg"
+                    name = f"WearTAK-Garmin-5.9.0-p42-{product}.prg"
                     path = output / name
                     path.write_bytes(b"signed program bytes")
-                    result.append({"product": "testwatch", "part_number": part,
-                                   "model": "testwatch", "artifact": name,
+                    result.append({"product": product, "part_number": part,
+                                   "model": product, "artifact": name,
                                    "sha256": ci.digest(path)})
                 return result
             extract.side_effect = write_programs
@@ -279,7 +282,7 @@ class GarminCiTests(unittest.TestCase):
         self.assertIn("-Djava.awt.headless=true", java)
         self.assertFalse(Path(java[java.index("-y") + 1]).exists())
         record = json.loads((output / "release-build.json").read_text())
-        self.assertEqual(record["schema"], 4)
+        self.assertEqual(record["schema"], 6)
         self.assertEqual(record["pipeline_iid"], "42")
         self.assertEqual(record["pipeline_id"], "1234")
         self.assertEqual(record["tests"], "not-run-headless-linux")
@@ -287,9 +290,10 @@ class GarminCiTests(unittest.TestCase):
         self.assertEqual(len(record["devices"]), 2)
         self.assertEqual(record["version"], "5.9.0")
         self.assertEqual(record["artifacts"][0]["name"], "WearTAK-Garmin-5.9.0-p42.iq")
-        self.assertEqual(len(record["artifacts"]), 3)
+        self.assertEqual(len(record["artifacts"]), 5)
+        self.assertEqual(record["instinct_distribution"]["product"], "instinct3solar45mm")
         sums = (output / "SHA256SUMS.txt").read_text().splitlines()
-        self.assertEqual(len(sums), 2)
+        self.assertEqual(len(sums), 4)
 
     def test_tagged_build_exports_a_separate_instinct_store_package(self):
         environment = self.build_environment()

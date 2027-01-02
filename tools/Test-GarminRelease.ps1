@@ -314,6 +314,85 @@ function Group-Plan {
     Save-Metadata
     $script:plan = New-GarminReleasePlan $script:directory $script:context $script:products
 }
+function Add-InstinctPlan {
+    $script:instinctProduct = "instinct3solar45mm"
+    $script:instinctId = "45f6dda2-3ce4-4212-979b-6a02b70732d0"
+    $script:mapId = "5721f67e-bcc4-47e8-b337-2ad96ee77c0a"
+    $iq = "WearTAK-Garmin-Instinct-$($script:metadata.version)-p42.iq"
+    $prg = "WearTAK-Garmin-$($script:metadata.version)-p42-$($script:instinctProduct).prg"
+    [IO.File]::WriteAllBytes((Join-Path $script:directory $iq), $script:bytes)
+    [IO.File]::WriteAllBytes((Join-Path $script:directory $prg), [byte[]]@(7, 6, 5, 4))
+    $script:metadata.schema = 6
+    $script:metadata.instinct_distribution = @{
+        application_id = $script:instinctId; product = $script:instinctProduct; iq_artifact = $iq
+        devices = @(@{product = $script:instinctProduct; part_number = "006-B4585-00"
+            model = "Instinct 3 Solar (45 mm)"; artifact = $prg
+            sha256 = (Get-FileHash (Join-Path $script:directory $prg)).Hash.ToLowerInvariant()})
+    }
+    $script:artifactEntries = @($script:artifactEntries) + @(
+        @{name = $iq; sha256 = (Get-FileHash (Join-Path $script:directory $iq)).Hash.ToLowerInvariant()},
+        @{name = $prg; sha256 = (Get-FileHash (Join-Path $script:directory $prg)).Hash.ToLowerInvariant()}
+    )
+    $script:checksumLines = @($script:artifactEntries | ForEach-Object { "$($_.sha256)  $($_.name)" })
+    $script:checksumLines | Set-Content (Join-Path $script:directory "SHA256SUMS.txt") -Encoding ASCII
+    $script:metadata.artifacts = @($script:artifactEntries) + @(@{
+        name = "SHA256SUMS.txt"
+        sha256 = (Get-FileHash (Join-Path $script:directory "SHA256SUMS.txt")).Hash.ToLowerInvariant()
+    })
+    Save-Metadata
+    $script:plan = New-GarminReleasePlan $script:directory $script:context $script:products `
+        @($script:instinctProduct) $script:instinctId $script:mapId
+}
+function Setup-V3Existing {
+    Setup-V2Existing
+    Group-Plan
+    $script:oldState.hardware = @($script:variantSpecs | ForEach-Object {
+        @{product = $_.product; part_number = $_.part_number}
+    })
+    $oldGrouped = @($script:oldState.assets | Group-Object { $_.product } | ForEach-Object { $_.Group[0] } | Sort-Object { [int]$_.id })
+    foreach ($asset in $oldGrouped) {
+        if ($asset.part_number) {
+            $asset.filename = "WearTAK-Garmin-$($script:oldState.version)-p41-$($asset.product).prg"
+        }
+    }
+    $script:oldState.assets = $oldGrouped
+    $script:assets = @($oldGrouped | ForEach-Object {
+        @{id = [int]$_.id; name = $_.filename; label = $_.filename; size = $script:remote[[string]$_.id].Length}
+    })
+    $script:oldAssetIds = @($oldGrouped.id)
+    $script:oldAssetNames = @($oldGrouped.filename)
+    $script:release.body = Expected-Body $script:oldState
+}
+function Setup-V4Existing {
+    Setup-V3Existing
+    $instinctId = "45f6dda2-3ce4-4212-979b-6a02b70732d0"
+    $product = "instinct3solar45mm"
+    $iq = "WearTAK-Garmin-Instinct-$($script:oldState.version)-p41.iq"
+    $prg = "WearTAK-Garmin-$($script:oldState.version)-p41-$product.prg"
+    $script:oldState.products = @($script:oldState.products) + @($product)
+    $script:oldState.hardware = @($script:oldState.hardware) + @(
+        @{product = $product; part_number = "006-B4585-00"})
+    $script:oldState.instinct = @{product = $product; application_id = $instinctId; iq_filename = $iq}
+    $files = @(
+        @{id = 96; name = $iq; data = $script:bytes; product = "Instinct IQ distribution bundle"
+            part = ""; model = "Instinct 3 Solar"},
+        @{id = 97; name = $prg; data = [byte[]]@(7, 6, 5, 4); product = $product
+            part = "006-B4585-00"; model = "Instinct 3 Solar (45 mm)"}
+    )
+    foreach ($file in $files) {
+        $hash = (Get-FileHash -InputStream ([IO.MemoryStream]::new($file.data)) -Algorithm SHA256).Hash.ToLowerInvariant()
+        $script:oldState.assets += [ordered]@{
+            id = [string]$file.id; filename = $file.name; hash = $hash
+            product = $file.product; part_number = $file.part; model = $file.model
+        }
+        $script:assets += @{id = $file.id; name = $file.name; label = $file.name; size = $file.data.Length}
+        $script:remote[[string]$file.id] = $file.data
+        $script:oldAssetIds += [string]$file.id
+        $script:oldAssetNames += $file.name
+    }
+    $script:nextAssetId = 98
+    $script:release.body = Expected-Body $script:oldState
+}
 try {
     Setup
     Group-Plan
@@ -337,26 +416,51 @@ try {
     Assert ($script:assets.Count -eq 3) "Per-part release migrates to canonical assets"
     Assert (@($script:calls | Where-Object { $_.Method -eq "DELETE" }).Count -eq 5) "Migration deletes only verified prior inventory after publishing"
 
-    Setup-V2Existing
-    Group-Plan
-    $script:oldState.hardware = @($script:variantSpecs | ForEach-Object {
-        @{product = $_.product; part_number = $_.part_number}
-    })
-    $oldGrouped = @($script:oldState.assets | Group-Object { $_.product } | ForEach-Object { $_.Group[0] } | Sort-Object { [int]$_.id })
-    foreach ($asset in $oldGrouped) {
-        if ($asset.part_number) {
-            $asset.filename = "WearTAK-Garmin-$($script:oldState.version)-p41-$($asset.product).prg"
-        }
-    }
-    $script:oldState.assets = $oldGrouped
-    $script:assets = @($oldGrouped | ForEach-Object {
-        @{id = [int]$_.id; name = $_.filename; label = $_.filename; size = $script:remote[[string]$_.id].Length}
-    })
-    $script:oldAssetIds = @($oldGrouped.id)
-    $script:oldAssetNames = @($oldGrouped.filename)
-    $script:release.body = Expected-Body $script:oldState
+    Setup-V3Existing
     Invoke-GarminPublication $script:plan $request | Out-Null
     Assert ($script:assets.Count -eq 3) "Grouped schema-v3 release supports subsequent rolling updates"
+
+    Setup-V3Existing
+    Add-InstinctPlan
+    Assert ($script:plan.Files.Count -eq 5) "Two IQ bundles and all three target PRGs planned"
+    Assert ($script:plan.State.hardware.Count -eq 5) "Both profile hardware inventories retained"
+    Assert ($script:plan.Release.body.Contains("| Instinct IQ bundle |")) "Instinct IQ bundle is identified"
+    Assert ($script:plan.Release.body.Contains("| Instinct 3 Solar (45 mm) | instinct3solar45mm |")) "Instinct PRG is identified"
+    Invoke-GarminPublication $script:plan $request | Out-Null
+    Assert ($script:assets.Count -eq 5) "Schema-v3 release migrates to both profiles"
+    Assert (@($script:calls | Where-Object { $_.Method -eq "DELETE" }).Count -eq 3) "Only verified map-only assets removed"
+
+    Setup-V4Existing
+    Add-InstinctPlan
+    Invoke-GarminPublication $script:plan $request | Out-Null
+    Assert ($script:assets.Count -eq 5) "Both profile release supports subsequent rolling updates"
+    Assert (@($script:calls | Where-Object { $_.Method -eq "DELETE" }).Count -eq 5) "Only verified prior assets removed"
+
+    Setup-V4Existing
+    Add-InstinctPlan
+    $script:oldState.instinct.application_id = $script:mapId
+    $script:release.body = Expected-Body $script:oldState
+    Reject { Invoke-GarminPublication $script:plan $request } "Instinct identity"
+    No-Writes
+
+    Setup
+    Group-Plan
+    Add-InstinctPlan
+    $script:metadata.instinct_distribution.application_id = $script:mapId
+    Save-Metadata
+    Reject { New-GarminReleasePlan $script:directory $script:context $script:products @($script:instinctProduct) $script:instinctId $script:mapId } "Instinct distribution provenance"
+    $script:metadata.instinct_distribution.application_id = $script:instinctId
+    $script:metadata.instinct_distribution.devices = @()
+    Save-Metadata
+    Reject { New-GarminReleasePlan $script:directory $script:context $script:products @($script:instinctProduct) $script:instinctId $script:mapId } "Instinct device inventory"
+    Setup
+    Group-Plan
+    Add-InstinctPlan
+    Add-Content (Join-Path $script:directory $script:metadata.instinct_distribution.iq_artifact) "tamper"
+    Reject { New-GarminReleasePlan $script:directory $script:context $script:products @($script:instinctProduct) $script:instinctId $script:mapId } "checksum mismatch"
+    Setup
+    Group-Plan
+    Reject { New-GarminReleasePlan $script:directory $script:context $script:products @("instinct3solar45mm") "45f6dda2-3ce4-4212-979b-6a02b70732d0" "5721f67e-bcc4-47e8-b337-2ad96ee77c0a" } "both|Instinct"
 
     Setup
     Assert ($script:plan.Tag -ceq "TAK.gov-Forge-CI-CD-Pipeline-Release") "Fixed rolling anchor"
