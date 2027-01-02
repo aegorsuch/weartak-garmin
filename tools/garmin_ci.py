@@ -327,35 +327,34 @@ def build(sdk, home, output):
         variants = extract_iq_programs(
             output / name, products(), home / ".Garmin" / "ConnectIQ", output,
             version, env["CI_PIPELINE_IID"])
-        if tag:
-            instinct_manifest = ROOT / "manifest-instinct.xml"
-            instinct_app_id = manifest_application_id(instinct_manifest)
-            if instinct_app_id == app_id:
-                raise ValueError("Instinct Store package must have a separate application ID")
-            instinct_product_ids = products(instinct_manifest)
-            if len(instinct_product_ids) != 1:
-                raise ValueError("Instinct Store package must declare exactly one product")
-            instinct_iq_name = (
-                f"WearTAK-Garmin-Instinct-{version}-p{env['CI_PIPELINE_IID']}.iq")
-            instinct_command = ["java", "-Xms1g", "-Dfile.encoding=UTF-8",
-                                f"-Duser.home={home}", "-Djava.awt.headless=true",
-                                "-cp", str(sdk / "bin" / "monkeybrains.jar"),
-                                "com.garmin.monkeybrains.Monkeybrains",
-                                "-f", str(ROOT / "monkey-instinct.jungle"), "-e",
-                                "-r", "-O", "3z", "-o",
-                                str(output / instinct_iq_name), "-y", str(key)]
-            with (output / "instinct-build.log").open("w", encoding="utf-8") as log:
-                try:
-                    subprocess.run(instinct_command, cwd=ROOT, stdout=log,
-                                   stderr=subprocess.STDOUT, check=True)
-                except subprocess.CalledProcessError:
-                    log.flush()
-                    print((output / "instinct-build.log").read_text("utf-8"))
-                    raise
-            instinct_devices = extract_iq_programs(
-                output / instinct_iq_name, instinct_product_ids,
-                home / ".Garmin" / "ConnectIQ", output, version,
-                env["CI_PIPELINE_IID"])
+        instinct_manifest = ROOT / "manifest-instinct.xml"
+        instinct_app_id = manifest_application_id(instinct_manifest)
+        if instinct_app_id == app_id:
+            raise ValueError("Instinct Store package must have a separate application ID")
+        instinct_product_ids = products(instinct_manifest)
+        if len(instinct_product_ids) != 1:
+            raise ValueError("Instinct Store package must declare exactly one product")
+        instinct_iq_name = (
+            f"WearTAK-Garmin-Instinct-{version}-p{env['CI_PIPELINE_IID']}.iq")
+        instinct_command = ["java", "-Xms1g", "-Dfile.encoding=UTF-8",
+                            f"-Duser.home={home}", "-Djava.awt.headless=true",
+                            "-cp", str(sdk / "bin" / "monkeybrains.jar"),
+                            "com.garmin.monkeybrains.Monkeybrains",
+                            "-f", str(ROOT / "monkey-instinct.jungle"), "-e",
+                            "-r", "-O", "3z", "-o",
+                            str(output / instinct_iq_name), "-y", str(key)]
+        with (output / "instinct-build.log").open("w", encoding="utf-8") as log:
+            try:
+                subprocess.run(instinct_command, cwd=ROOT, stdout=log,
+                               stderr=subprocess.STDOUT, check=True)
+            except subprocess.CalledProcessError:
+                log.flush()
+                print((output / "instinct-build.log").read_text("utf-8"))
+                raise
+        instinct_devices = extract_iq_programs(
+            output / instinct_iq_name, instinct_product_ids,
+            home / ".Garmin" / "ConnectIQ", output, version,
+            env["CI_PIPELINE_IID"])
     distributables = [name] + list(dict.fromkeys(variant["artifact"] for variant in variants))
     if instinct_iq_name:
         distributables += [instinct_iq_name]

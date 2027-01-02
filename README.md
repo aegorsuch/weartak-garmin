@@ -1,5 +1,10 @@
 # WearTAK-Garmin
 
+## Changelog
+
+- **5.9.1-cef8f15-p86 (rolling map profile):** Align LACE defaults and add MOPP
+  sharing control.
+
 ## Purpose and Capabilities
 
 WearTAK-Garmin is a standalone Garmin Connect IQ watch application for basic
@@ -1378,13 +1383,12 @@ variants from the selected devices' compiler definitions (currently 21 variants
 across seven Connect IQ targets), not just the filename extension. Each
 exported per-hardware `.prg` is extracted byte-for-byte from that validated
 signed `.iq`; no second compilation or production key is used for extraction.
-The inventory contains the IQ plus seven target-specific direct-install PRGs,
-after byte-equality checks across each target's hardware parts. It
-does **not** run simulator tests. The main-branch build emits schema-4
-`release-build.json` for the Fenix/Tactix package. On protected release tags,
-the same build also exports and validates a separate Instinct `.iq` and extracts
-its direct-install PRG from that archive; schema-6 provenance binds both app
-IDs, packages, parts, hashes and build metadata. Both packages use the same
+The inventory contains two IQ bundles plus eight target-specific direct-install
+PRGs, after byte-equality checks across each target's hardware parts. It does
+**not** run simulator tests. Both protected main-branch builds and protected
+release tags export and validate the separate Instinct `.iq` and extract its
+direct-install PRG from that archive; schema-6 provenance binds the packages,
+Instinct app ID, parts, hashes and build metadata. Both packages use the same
 source version and signing key but retain separate Connect IQ app identities.
 The record explicitly says `tests: not-run-headless-linux`; schema-1 Windows
 records claiming full-suite success are not accepted by the Linux publisher.
@@ -1408,12 +1412,12 @@ The anchor is created at the first published source SHA and never moved; GitHub
 source archives therefore describe that anchor, not subsequent builds.
 Initial publication creates a draft, uploads and downloads every asset for
 size/SHA-256 verification, then exposes a stable release. Later builds update
-that same release. Final inventory contains exactly eight assets: the IQ bundle
-and seven PRGs. Each filename is its asset label; PRGs include Connect IQ target,
+that same release. Final inventory contains ten assets: two IQ bundles and
+eight PRGs. Each filename is its asset label; PRGs include Connect IQ target,
 not hardware part. The release notes list readable watch names, target, download
 link and hash, plus one Tactix 7 alias linking the Fenix 7X file. Full target/part
-compatibility stays in schema-v3 managed release metadata. Exact previous
-schema-v1/v2 notes remain recognized for safe migration: prior assets are backed
+compatibility stays in schema-v4 managed release metadata. Exact previous
+schema-v1/v2/v3 notes remain recognized for safe migration: prior assets are backed
 up and verified, and replaced only after new publication succeeds. The fixed version is literal `APP_VERSION`;
 `-p<IID>` preserves pipeline build numbering. Checksums remain in the notes and
 CI artifacts, not extra GitHub assets. The release notes identify the IQ as a

@@ -14,7 +14,11 @@ $context = @{
 if ($context.ProjectId -ne "6783" -or $context.ProjectUrl -cne "https://git.tak.gov/core/weartak-core/weartak-garmin" -or
     $context.ApiUrl -cne "https://git.tak.gov/api/v4") { throw "Publisher is restricted to the canonical Garmin project." }
 [xml]$manifest = Get-Content -Raw (Join-Path (Split-Path -Parent $PSScriptRoot) "manifest.xml")
-$plan = New-GarminReleasePlan -Directory $Directory -Context $context -Products @($manifest.manifest.application.products.product | ForEach-Object { $_.id })
+[xml]$instinctManifest = Get-Content -Raw (Join-Path (Split-Path -Parent $PSScriptRoot) "manifest-instinct.xml")
+$plan = New-GarminReleasePlan -Directory $Directory -Context $context `
+    -Products @($manifest.manifest.application.products.product | ForEach-Object { $_.id }) `
+    -InstinctProducts @($instinctManifest.manifest.application.products.product | ForEach-Object { $_.id }) `
+    -MapApplicationId $manifest.manifest.application.id -InstinctApplicationId $instinctManifest.manifest.application.id
 $request = {
     param($operation)
     $base = "https://api.github.com/repos/aegorsuch/weartak-garmin"
