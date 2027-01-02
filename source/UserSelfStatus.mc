@@ -1,9 +1,79 @@
+import Toybox.Application;
 import Toybox.Lang;
 import Toybox.System;
 import Toybox.Time;
 import Toybox.Time.Gregorian;
+import Toybox.WatchUi;
 
 module UserStatus {
+
+class MoppStatus {
+    var app as StandaloneApp;
+    var client as TakClient;
+    var level as Number? = null;
+    var savedAt as Number? = null;
+    var sharing as Boolean = true;
+
+    function initialize(owner as StandaloneApp, relay as TakClient) {
+        app = owner;
+        client = relay;
+    }
+
+    function load() as Void {
+        var stored = Application.Storage.getValue("moppLevel");
+        var time = null;
+        sharing = true;
+        if (stored instanceof Dictionary) {
+            time = stored.get("savedAt");
+            if (stored.hasKey("sharing")) { sharing = stored.get("sharing") == true; }
+            stored = stored.get("level");
+        }
+        level = stored instanceof Number && stored >= 0 && stored <= 4 ? stored : null;
+        var valid = (stored == null || level != null)
+            && time instanceof Number && time >= 0 && time <= Time.now().value();
+        savedAt = valid ? time : null;
+        sync();
+    }
+
+    function setLevel(value as Number?) as Boolean {
+        if (value != null && (value < 0 || value > 4)) {
+            System.println("Invalid manual MOPP level");
+            return false;
+        }
+        return persist(value, Time.now().value(), sharing);
+    }
+
+    function setSharing(enabled as Boolean) as Boolean {
+        return persist(level, savedAt, enabled);
+    }
+
+    function persist(value as Number?, time as Number?, enabled as Boolean) as Boolean {
+        try {
+            Application.Storage.setValue("moppLevel", {"level" => value, "savedAt" => time, "sharing" => enabled});
+        } catch (error instanceof Lang.StorageFullException) {
+            Diagnostics.record(Diagnostics.STORAGE_ERROR);
+            System.println("MOPP storage full: " + error.getErrorMessage());
+            WatchUi.showToast(app.text(Rez.Strings.OfflineStorageFailed), null);
+            return false;
+        } catch (error instanceof Application.ObjectStoreAccessException) {
+            Diagnostics.record(Diagnostics.STORAGE_ERROR);
+            System.println("MOPP storage unavailable: " + error.getErrorMessage());
+            WatchUi.showToast(app.text(Rez.Strings.OfflineStorageFailed), null);
+            return false;
+        }
+        level = value;
+        savedAt = time;
+        sharing = enabled;
+        sync();
+        WatchUi.requestUpdate();
+        return true;
+    }
+
+    function sync() as Void {
+        client.selfStatus.setPpe(level, sharing && savedAt != null
+            ? client.cotTimestamp(new Time.Moment(savedAt)) : null);
+    }
+}
 
 (:extendedCode)
 class UserSelfStatus {
@@ -101,8 +171,8 @@ class UserSelfStatus {
 
     function newLaceDraft() as Dictionary {
         if (lace != null) { return copy(lace as Dictionary); }
-        return {"liquid" => "UNSET", "ammo" => "UNSET", "casualty" => "UNSET", "equipment" => "UNSET",
-            "urgentWia" => -1, "priorityWia" => -1, "routineWia" => -1, "kia" => -1,
+        return {"liquid" => "GREEN", "ammo" => "GREEN", "casualty" => "GREEN", "equipment" => "GREEN",
+            "urgentWia" => 0, "priorityWia" => 0, "routineWia" => 0, "kia" => 0,
             "liquidNeeds" => "", "ammoDetails" => "", "equipmentNotes" => ""};
     }
 

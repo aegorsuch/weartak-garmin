@@ -7,6 +7,7 @@ import Toybox.WatchUi;
 (:test)
 function selfStatusDraftPersistenceAndSharing(logger) as Boolean {
     var relay = new TestUserStatusRelay();
+    relay.pointReplies.replies = [];
     var status = new UserStatus.UserSelfStatus(relay);
     Test.assert(status.validTimestamp("2024-02-29T23:59:59Z"));
     Test.assert(!status.validTimestamp("2023-02-29T23:59:59Z"));
@@ -16,7 +17,15 @@ function selfStatusDraftPersistenceAndSharing(logger) as Boolean {
     Test.assert(status.snapshot().get("ppe") == null);
     Test.assert(!status.savePpe("MOPP 9"));
     var draft = status.newLaceDraft();
-    Test.assert(!status.saveLace(draft));
+    Test.assertEqual(draft.get("liquid"), "GREEN");
+    Test.assertEqual(draft.get("ammo"), "GREEN");
+    Test.assertEqual(draft.get("casualty"), "GREEN");
+    Test.assertEqual(draft.get("equipment"), "GREEN");
+    Test.assertEqual(draft.get("urgentWia"), 0);
+    Test.assertEqual(draft.get("priorityWia"), 0);
+    Test.assertEqual(draft.get("routineWia"), 0);
+    Test.assertEqual(draft.get("kia"), 0);
+    Test.assert(status.saveLace(draft));
     relay.completeLaceDraft(draft);
     draft.put("liquid", "YELLOW");
     draft.put("urgentWia", 2);
@@ -50,15 +59,17 @@ function selfStatusDraftPersistenceAndSharing(logger) as Boolean {
     Test.assert(status.clear(:lace));
     Test.assert(status.lace == null && !status.laceEnabled);
     Test.assert(status.ppeEnabled);
-    Test.assertEqual(relay.envelopes.size(), 2);
-    var cleared = relay.envelopes[1].get("payload") as Dictionary;
+    Test.assertEqual(relay.envelopes.size(), 3);
+    var cleared = relay.envelopes[2].get("payload") as Dictionary;
     Test.assert(cleared.get("lace") == null);
     Test.assertEqual(cleared.get("seq"), 2);
     Test.assert(status.setEnabled(:ppe, false));
-    Test.assertEqual(relay.envelopes.size(), 3);
+    Test.assertEqual(relay.envelopes.size(), 4);
     relay.clock += 120000;
     relay.flushPointReplies();
-    Test.assertEqual(relay.envelopes.size(), 3);
+    Test.assertEqual(relay.envelopes.size(), 5);
+    Test.assertEqual(relay.envelopes[4].get("msgType"), "self_status");
+    Test.assertEqual(relay.pointReplies.replies.size(), 0);
     relay.stored.put("userSelfStatus", {"ppeEnabled" => true, "laceEnabled" => false, "ppe" => null});
     var invalid = new UserStatus.UserSelfStatus(relay);
     Test.assert(invalid.restoreFailed);

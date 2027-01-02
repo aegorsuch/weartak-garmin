@@ -502,8 +502,9 @@ Open **Settings > Tool Preferences > Plugins > MOPP**, identified by an original
 protective-mask glyph. **PPE Status** shows the saved manual value. Choose
 **None** (unset, not MOPP 0) or **MOPP 0** through **MOPP 4**, then select
 **Save PPE Status**. The selected marker is a draft until saved; Cancel or Back
-discards unsaved choices. The saved value survives restarts locally; when enabled,
-a compatible connected phone relay can also share it as described below.
+discards unsaved choices. **Share in phone PLI** controls whether the saved value
+is sent through a compatible phone relay; turning sharing off retains the saved
+value. Existing saved values retain their previous sharing behavior after upgrade.
 
 This is explicitly **manual**: no remote acknowledgment is implied,
 and no commanded level, CBR detection, filter-life
@@ -519,6 +520,10 @@ states described below. There is no global DataSync enable control or newly
 claimed Companion support; subscriptions still require authoritative replies.
 
 #### Saved PPE and fresh heart-rate phone enrichment
+
+A new LACE draft starts with GREEN levels and zero casualty counts, like Wear OS.
+Saving the report and enabling its **Share in phone PLI** toggle are separate
+actions. AMBER is displayed on the watch and encoded as `YELLOW` for compatibility.
 
 A connected phone bridge must advertise `relay_status.payload.selfStatus: 1`
 for Garmin to send `SELF_STATUS v1`. Unsupported/older bridges receive no new
